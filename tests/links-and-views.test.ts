@@ -1,0 +1,97 @@
+import { describe, expect, it, vi } from "vitest";
+import { allowsEmbedding, parseGitHubUrl, parseYouTubeId, safeHttpUrl } from "@/lib/links";
+import type { Board, Score } from "@/lib/types";
+import { buildJudgeView, buildLoads, buildPicker, buildResults, loadGap } from "@/lib/views";
+
+vi.mock("server-only", () => ({}));
+
+describe("links", () => {
+  it("reads GitHub repository, branch and folder links", () => {
+    expect(parseGitHubUrl("https://github.com/a/b.git")).toEqual({ owner: "a", repo: "b", rest: [] });
+    expect(parseGitHubUrl("https://www.github.com/a/b/tree/main/web/app")).toEqual({ owner: "a", repo: "b", rest: ["main", "web", "app"] });
+    expect(parseGitHubUrl("https://github.com/a/b/issues")).toEqual({ owner: "a", repo: "b", rest: [] });
+    for (const bad of ["https://gitlab.com/a/b", "https://github.com/a", "nope", "https://github.com/a/b%2F..%2Fc"]) {
+      expect(parseGitHubUrl(bad)).toBeNull();
+    }
+  });
+
+  it("reads every YouTube link the main site accepts", () => {
+    for (const url of [
+      "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=10", "https://youtu.be/aqz-KE-bpKQ?si=x", "https://m.youtube.com/shorts/aqz-KE-bpKQ",
+      "https://youtube.com/live/aqz-KE-bpKQ", "https://www.youtube.com/embed/aqz-KE-bpKQ",
+    ]) expect(parseYouTubeId(url)).toBe("aqz-KE-bpKQ");
+    expect(parseYouTubeId("https://vimeo.com/123456789")).toBeNull();
+    expect(parseYouTubeId("https://www.youtube.com/@channel")).toBeNull();
+  });
+
+  it("only passes web links through", () => {
+    expect(safeHttpUrl("https://a.dev")).toBe("https://a.dev/");
+    expect(safeHttpUrl("javascript:alert(1)")).toBeNull();
+    expect(safeHttpUrl(null)).toBeNull();
+  });
+
+  it("knows which sites refuse to be embedded", () => {
+    const check = (h: Record<string, string>) => allowsEmbedding(new Headers(h));
+    expect(check({})).toBe(true);
+    expect(check({ "x-frame-options": "SAMEORIGIN" })).toBe(false);
+    expect(check({ "content-security-policy": "default-src 'self'; frame-ancestors 'none'" })).toBe(false);
+    expect(check({ "content-security-policy": "frame-ancestors *", "x-frame-options": "DENY" })).toBe(true);
+    expect(check({ "content-security-policy": "default-src 'self'" })).toBe(true);
+  });
+
+  it("never calls private addresses", async () => {
+    const { checkSite, isPrivateAddress } = await import("@/lib/site-check");
+    for (const ip of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "172.20.0.1", "192.168.1.1", "::1", "::ffff:10.0.0.1", "fd00::1", "nonsense"]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    expect(isPrivateAddress("76.76.21.21")).toBe(false);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(await checkSite("https://127.0.0.1/admin")).toBe("unreachable");
+    expect(await checkSite("https://localhost/")).toBe("unreachable");
+    expect(await checkSite("http://example.com")).toBe("insecure");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+const score = (teamId: string, judgeId: string, each: number): Score => ({
+  teamId, judgeId, technology: each, design: each, business: each, presentation: each, inspiration: each, total: each * 5, updatedAt: "",
+});
+const project = (teamId: string, theme: "healthcare" | "fintech") => ({
+  teamId, teamCode: teamId, teamName: `Team ${teamId}`, theme, title: teamId, tagline: null, submittedAt: "", updatedAt: "",
+});
+const board: Board = {
+  revision: 1,
+  judgesPerTeam: 2,
+  judges: [
+    { id: "j1", name: "One", theme: "healthcare", isActive: true },
+    { id: "j2", name: "Two", theme: "healthcare", isActive: true },
+    { id: "j3", name: "Three", theme: "fintech", isActive: false },
+  ],
+  projects: [project("a", "healthcare"), project("b", "healthcare"), project("c", "healthcare"), project("d", "fintech")],
+  assignments: [
+    { teamId: "a", judgeId: "j1" }, { teamId: "a", judgeId: "j2" }, { teamId: "b", judgeId: "j1" }, { teamId: "c", judgeId: "j1" }, { teamId: "d", judgeId: "j3" },
+  ],
+  scores: [score("a", "j1", 8), score("a", "j2", 6), score("b", "j1", 7), score("d", "j3", 2)],
+};
+
+describe("views", () => {
+  it("shows a judge only their own teams and scores", () => {
+    const view = buildJudgeView(board, "j2")!;
+    expect(view.teams.map((t) => t.teamId)).toEqual(["a"]);
+    expect(view.teams[0].score?.total).toBe(30);
+    expect(JSON.stringify(view)).not.toContain("j1");
+    expect(buildJudgeView(board, "j3")).toBeNull();
+  });
+
+  it("lists active judges with their progress", () => {
+    expect(buildPicker(board).map((j) => [j.id, j.scored, j.assigned])).toEqual([["j1", 2, 3], ["j2", 1, 1]]);
+    expect(loadGap(buildLoads(board), "healthcare")).toBe(2);
+  });
+
+  it("averages judges, ranks per theme and lets ties share a place", () => {
+    const rows = buildResults(board);
+    expect(rows.map((r) => [r.project.teamId, r.average.total, r.rank, r.waiting])).toEqual([
+      ["a", 35, 1, 0], ["b", 35, 1, 0], ["d", 10, 1, 0],
+    ]);
+  });
+});

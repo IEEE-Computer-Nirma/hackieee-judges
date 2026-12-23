@@ -1,0 +1,347 @@
+@import "tailwindcss";
+
+/* Most laptops leave a browser page about 700px of height. There the scores take less room, so
+   the submission keeps its share. On narrow ones the hints move into the label's tooltip. */
+@custom-variant short {
+  @media (min-width: 64rem) and (max-height: 820px) {
+    @slot;
+  }
+}
+@custom-variant tight {
+  @media (min-width: 64rem) and (max-width: 87.5rem) and (max-height: 820px) {
+    @slot;
+  }
+}
+
+/* HackIEEE's night desert, as a working tool: flat surfaces, one line weight, tight corners.
+   Spice is for scores and progress only. Sand is the one main action on a screen. */
+@theme {
+  --color-ground: #0b0906;
+  --color-panel: #130e0a;
+  --color-raised: #1f1710;
+  --color-line: #2c2118;
+  --color-control: #7a644c;
+  --color-ink: #f3e6cf;
+  --color-ink-2: #c4b397;
+  --color-ink-3: #9c8c73;
+  --color-sand: #f8cf96;
+  --color-sand-ink: #1d130a;
+  --color-spice: #e2822f;
+  --color-spice-dim: #3a2312;
+  --color-alert: #f2917a;
+  --color-alert-dim: #321811;
+
+  --font-sans: var(--font-lexend), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-rise: rise 420ms var(--ease-out) both;
+  --animate-flash: flash 1600ms var(--ease-out) both;
+  --animate-check: check 320ms var(--ease-out) both;
+}
+
+:root {
+  --screen: 100dvh;
+  color-scheme: dark;
+  accent-color: var(--color-spice);
+}
+
+/* The sample-data line takes some height, so full-height screens subtract it. */
+html[data-demo] {
+  --screen: calc(100dvh - 28px);
+}
+
+body {
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-size: 14px;
+  /* Lexend runs wide and reads heavy in light text on dark. */
+  font-weight: 350;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-spice);
+  color: var(--color-ground);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-control) transparent;
+}
+
+@layer base {
+  button:not(:disabled),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sand);
+    outline-offset: 2px;
+  }
+}
+
+/* Content arriving after the judge asked for it (next team, a tab, a file). */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* A row whose score just changed somewhere else. */
+@keyframes flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes check {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+/* One digit column of a rolling figure. */
+.roll {
+  position: relative;
+  height: 1em;
+  overflow-y: clip;
+}
+.roll > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  transform: translateY(calc(var(--digit) * -1em));
+  transition: transform 460ms var(--ease-expo);
+}
+
+/* The rising 0 to 10 scale. Bars fill one after the other, up to the chosen score. */
+.scale-bar {
+  background: var(--color-raised);
+  box-shadow: inset 0 0 0 1px var(--color-control);
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms var(--ease-out);
+}
+.scale-bar[data-state="on"] {
+  background: var(--color-spice);
+  box-shadow: none;
+  transition-delay: calc(var(--i) * 18ms);
+}
+.scale-bar[data-state="preview"] {
+  background: color-mix(in srgb, var(--color-spice) 45%, var(--color-raised));
+  box-shadow: none;
+}
+label:active > .scale-bar {
+  transform: scaleY(0.88);
+}
+input:focus-visible + .scale-bar {
+  outline: 2px solid var(--color-sand);
+  outline-offset: 2px;
+}
+
+dialog {
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 200ms ease,
+    transform 260ms var(--ease-out),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+dialog[open] {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+dialog::backdrop {
+  background: rgb(6 4 2 / 0.72);
+}
+
+/* A team's README. */
+.readme {
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.readme > * + * {
+  margin-top: 0.9em;
+}
+.readme :is(h1, h2, h3, h4) {
+  font-weight: 500;
+  line-height: 1.3;
+  margin-top: 1.6em;
+}
+.readme > :first-child {
+  margin-top: 0;
+}
+.readme h1 {
+  font-size: 22px;
+}
+.readme h2 {
+  font-size: 18px;
+}
+.readme h3 {
+  font-size: 15px;
+}
+.readme :is(ul, ol) {
+  padding-left: 1.4em;
+}
+.readme ul {
+  list-style: disc;
+}
+.readme ol {
+  list-style: decimal;
+}
+.readme a {
+  color: var(--color-sand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.readme img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+}
+.readme code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-raised);
+  border-radius: var(--radius-sm);
+  padding: 0.1em 0.35em;
+}
+.readme pre {
+  overflow-x: auto;
+  background: var(--color-ground);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+.readme pre code {
+  background: none;
+  padding: 0;
+}
+.readme table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.readme :is(th, td) {
+  border-bottom: 1px solid var(--color-line);
+  padding: 6px 12px 6px 0;
+  text-align: left;
+}
+.readme blockquote {
+  color: var(--color-ink-2);
+  border-left: 1px solid var(--color-control);
+  padding-left: 14px;
+}
+.readme hr {
+  border-color: var(--color-line);
+}
+
+/* Code colours from the same palette, so a file never outshouts the scores. */
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--color-ink-3);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-name,
+.hljs-tag {
+  color: #e9a86a;
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: #b9c08a;
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol {
+  color: #e9cb8e;
+}
+.hljs-title,
+.hljs-section,
+.hljs-type {
+  color: #a9d8de;
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-variable {
+  color: #d9c7a8;
+}
+.hljs-deletion {
+  color: var(--color-alert);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* The team menu opens under the team's name. */
+.team-menu-button {
+  anchor-name: --team-menu;
+}
+.team-menu {
+  position-anchor: --team-menu;
+  inset: auto;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity 150ms ease,
+    transform 200ms var(--ease-out),
+    overlay 150ms allow-discrete,
+    display 150ms allow-discrete;
+}
+.team-menu:popover-open {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  .team-menu:popover-open {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@supports not (anchor-name: --a) {
+  .team-menu {
+    top: 108px;
+    left: 20px;
+  }
+}
