@@ -24,7 +24,8 @@ export const CRITERIA = [
 export type CriterionKey = (typeof CRITERIA)[number]["key"];
 export type ScoreValues = Record<CriterionKey, number>;
 
-export const MAX_PER_CRITERION = 10;
+export const MIN_PER_CRITERION = 1;
+export const MAX_PER_CRITERION = 5;
 export const MAX_TOTAL = CRITERIA.length * MAX_PER_CRITERION;
 
 export interface Judge {

@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Judges } from "@/components/admin/judges";
 import { Overview } from "@/components/admin/overview";
@@ -77,7 +78,9 @@ export function Portal({ signInFailed }: { signInFailed: boolean }) {
   return (
     <div className="min-h-(--screen)">
       <header className="sticky top-0 z-10 flex h-14 items-center gap-x-7 border-b border-line bg-ground px-6 max-md:gap-x-4 max-md:px-4">
-        <Wordmark className="max-sm:hidden" />
+        <Link href="/" aria-label="HackIEEE Judges Portal home" className="rounded-sm max-sm:hidden">
+          <Wordmark />
+        </Link>
         <nav aria-label="Admin sections" className="flex h-full">
           {TABS.map(({ key, label }) => (
             <button

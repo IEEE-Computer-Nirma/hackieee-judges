@@ -43,15 +43,15 @@ CREATE TABLE IF NOT EXISTS public.judge_assignments (
 CREATE INDEX IF NOT EXISTS idx_judge_assignments_judge
   ON public.judge_assignments (judge_id);
 
--- 4. Scores: five criteria, 0-10 each, one row per judge per team.
+-- 4. Scores: five criteria, 1-5 each, one row per judge per team.
 CREATE TABLE IF NOT EXISTS public.judge_scores (
   team_id UUID NOT NULL,
   judge_id UUID NOT NULL,
-  technology SMALLINT NOT NULL CHECK (technology BETWEEN 0 AND 10),
-  design SMALLINT NOT NULL CHECK (design BETWEEN 0 AND 10),
-  business SMALLINT NOT NULL CHECK (business BETWEEN 0 AND 10),
-  presentation SMALLINT NOT NULL CHECK (presentation BETWEEN 0 AND 10),
-  inspiration SMALLINT NOT NULL CHECK (inspiration BETWEEN 0 AND 10),
+  technology SMALLINT NOT NULL CHECK (technology BETWEEN 1 AND 5),
+  design SMALLINT NOT NULL CHECK (design BETWEEN 1 AND 5),
+  business SMALLINT NOT NULL CHECK (business BETWEEN 1 AND 5),
+  presentation SMALLINT NOT NULL CHECK (presentation BETWEEN 1 AND 5),
+  inspiration SMALLINT NOT NULL CHECK (inspiration BETWEEN 1 AND 5),
   total SMALLINT GENERATED ALWAYS AS
     (technology + design + business + presentation + inspiration) STORED,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

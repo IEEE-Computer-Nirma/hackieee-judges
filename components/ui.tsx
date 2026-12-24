@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { cn } from "@/lib/cn";
 import { CRITERIA, MAX_PER_CRITERION, type ScoreValues } from "@/lib/types";
 
@@ -27,7 +26,12 @@ export function Button({
 }
 
 export function Wordmark({ className }: { className?: string }) {
-  return <Image src="/wordmark.svg" alt="HackIEEE" width={146} height={11} unoptimized priority className={cn("h-[11px] w-auto", className)} />;
+  return (
+    <span className={cn("inline-flex items-baseline gap-1.5 select-none", className)}>
+      <span className="text-[15px] leading-none font-medium tracking-[0.04em] text-[#fdecce]">HackIEEE</span>
+      <sub className="bottom-0 text-[10px] leading-none font-normal tracking-normal text-ink-2">Judges Portal</sub>
+    </span>
+  );
 }
 
 /** A figure whose digits roll to their new value, so a change is seen and not just replaced. */

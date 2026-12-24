@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { ScaleNumbers, ScoreScale } from "@/components/judge/score-scale";
 import { Button, RollingNumber } from "@/components/ui";
 import { useLocalValue } from "@/hooks/use-local-value";
-import { CRITERIA, MAX_TOTAL, type CriterionKey, type Score, type ScoreValues } from "@/lib/types";
+import { CRITERIA, MAX_PER_CRITERION, MAX_TOTAL, MIN_PER_CRITERION, type CriterionKey, type Score, type ScoreValues } from "@/lib/types";
 import type { JudgeTeam } from "@/lib/views";
 
 type Draft = Partial<Record<CriterionKey, number>>;
@@ -16,7 +16,9 @@ function parseDraft(raw: string | null): Draft {
     return Object.fromEntries(
       CRITERIA.flatMap(({ key }) => {
         const value = parsed[key];
-        return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 10 ? [[key, value]] : [];
+        return Number.isInteger(value) && (value as number) >= MIN_PER_CRITERION && (value as number) <= MAX_PER_CRITERION
+          ? [[key, value]]
+          : [];
       })
     );
   } catch {

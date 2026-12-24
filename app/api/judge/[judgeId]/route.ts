@@ -3,13 +3,13 @@ import type { CachedBoard } from "@/lib/cache";
 import { AppError } from "@/lib/errors";
 import { handle, readBody, reply, requireId } from "@/lib/http";
 import { getBoard, writeBoard } from "@/lib/store";
-import { MAX_PER_CRITERION } from "@/lib/types";
+import { MAX_PER_CRITERION, MIN_PER_CRITERION } from "@/lib/types";
 import { buildJudgeView } from "@/lib/views";
 
 type Context = RouteContext<"/api/judge/[judgeId]">;
 
-const SCORE_RULE = "Score all five criteria from 0 to 10.";
-const points = z.int(SCORE_RULE).min(0, SCORE_RULE).max(MAX_PER_CRITERION, SCORE_RULE);
+const SCORE_RULE = `Score all five criteria from ${MIN_PER_CRITERION} to ${MAX_PER_CRITERION}.`;
+const points = z.int(SCORE_RULE).min(MIN_PER_CRITERION, SCORE_RULE).max(MAX_PER_CRITERION, SCORE_RULE);
 const scoreSchema = z.object({
   teamId: z.guid(),
   scores: z.object(

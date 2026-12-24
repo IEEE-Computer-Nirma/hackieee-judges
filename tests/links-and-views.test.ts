@@ -71,14 +71,14 @@ const board: Board = {
   assignments: [
     { teamId: "a", judgeId: "j1" }, { teamId: "a", judgeId: "j2" }, { teamId: "b", judgeId: "j1" }, { teamId: "c", judgeId: "j1" }, { teamId: "d", judgeId: "j3" },
   ],
-  scores: [score("a", "j1", 8), score("a", "j2", 6), score("b", "j1", 7), score("d", "j3", 2)],
+  scores: [score("a", "j1", 5), score("a", "j2", 3), score("b", "j1", 4), score("d", "j3", 2)],
 };
 
 describe("views", () => {
   it("shows a judge only their own teams and scores", () => {
     const view = buildJudgeView(board, "j2")!;
     expect(view.teams.map((t) => t.teamId)).toEqual(["a"]);
-    expect(view.teams[0].score?.total).toBe(30);
+    expect(view.teams[0].score?.total).toBe(15);
     expect(JSON.stringify(view)).not.toContain("j1");
     expect(buildJudgeView(board, "j3")).toBeNull();
   });
@@ -91,7 +91,7 @@ describe("views", () => {
   it("averages judges, ranks per theme and lets ties share a place", () => {
     const rows = buildResults(board);
     expect(rows.map((r) => [r.project.teamId, r.average.total, r.rank, r.waiting])).toEqual([
-      ["a", 35, 1, 0], ["b", 35, 1, 0], ["d", 10, 1, 0],
+      ["a", 20, 1, 0], ["b", 20, 1, 0], ["d", 10, 1, 0],
     ]);
   });
 });

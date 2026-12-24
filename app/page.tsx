@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Picker } from "@/components/picker";
 import { Notice, Wordmark } from "@/components/ui";
@@ -25,7 +26,9 @@ export default async function PickerPage() {
       <header className="lg:sticky lg:top-0 lg:h-(--screen)">
         <div className="relative h-full min-h-72 overflow-hidden p-6 sm:p-10">
           <Image src="/dunes.webp" alt="" fill priority sizes="(min-width: 1024px) 42vw, 100vw" className="object-cover object-[66%_50%] max-lg:h-[150%]!" />
-          <Wordmark className="relative h-[13px]" />
+          <Link href="/" aria-label="HackIEEE Judges Portal home" className="relative inline-block rounded-sm">
+            <Wordmark />
+          </Link>
           <h1 className="relative mt-10 max-w-[14ch] text-[32px] leading-[1.15] font-medium tracking-[-0.01em] text-balance">
             Pick your name to start judging
           </h1>

@@ -8,7 +8,9 @@ function Entry({ title, children }: { title: string; children: React.ReactNode }
     <div className="grid min-h-(--screen) max-lg:grid-rows-[200px_1fr] lg:grid-cols-[minmax(360px,5fr)_7fr]">
       <div className="relative overflow-hidden p-6 sm:p-10">
         <Image src="/dunes.webp" alt="" fill priority sizes="(min-width: 1024px) 42vw, 100vw" className="object-cover object-[66%_50%]" />
-        <Wordmark className="relative h-[13px]" />
+        <Link href="/" aria-label="HackIEEE Judges Portal home" className="relative inline-block rounded-sm">
+          <Wordmark />
+        </Link>
       </div>
       <main className="flex flex-col px-6 py-10 sm:px-10 lg:justify-center lg:px-20">
         <div className="max-w-sm animate-rise">

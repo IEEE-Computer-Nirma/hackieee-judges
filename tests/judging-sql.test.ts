@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, JUDGING_SQL, loads } from "./helpers";
 
 type Db = Awaited<ReturnType<typeof createDb>>;
-const SCORES = [8, 7, 6, 9, 10] as const;
+const SCORES = [4, 3, 2, 5, 5] as const;
 let db: Db;
 
 const addTeams = async (n: number, theme: "healthcare" | "sustainability" | "fintech") => {
@@ -184,18 +184,18 @@ describe("scores", () => {
     const { assignments } = await db.call("judging_refresh");
     const { judgeId, teamId } = assignments[0];
     let board = await db.call("judging_submit_score", judgeId, teamId, ...SCORES);
-    expect(board.scores[0]).toMatchObject({ technology: 8, inspiration: 10, total: 40 });
-    board = await db.call("judging_submit_score", judgeId, teamId, 0, 0, 0, 0, 0);
+    expect(board.scores[0]).toMatchObject({ technology: 4, inspiration: 5, total: 19 });
+    board = await db.call("judging_submit_score", judgeId, teamId, 1, 1, 1, 1, 1);
     expect(board.scores).toHaveLength(1);
-    expect(board.scores[0].total).toBe(0);
+    expect(board.scores[0].total).toBe(5);
   });
 
   it("refuses scores out of range, for someone else's team, or from a removed judge", async () => {
     await addTeams(2, "healthcare");
     const { assignments, revision } = await db.call("judging_refresh");
     const [a, b] = assignments;
-    await expect(db.call("judging_submit_score", a.judgeId, a.teamId, 11, 0, 0, 0, 0)).rejects.toThrow();
-    await expect(db.call("judging_submit_score", a.judgeId, a.teamId, -1, 0, 0, 0, 0)).rejects.toThrow();
+    await expect(db.call("judging_submit_score", a.judgeId, a.teamId, 6, 1, 1, 1, 1)).rejects.toThrow();
+    await expect(db.call("judging_submit_score", a.judgeId, a.teamId, 0, 1, 1, 1, 1)).rejects.toThrow();
     await expect(db.call("judging_submit_score", a.judgeId, b.teamId, ...SCORES)).rejects.toThrow("NOT_ASSIGNED");
     await db.call("judging_submit_score", a.judgeId, a.teamId, ...SCORES);
     await db.call("judging_set_judge_active", a.judgeId, false);
