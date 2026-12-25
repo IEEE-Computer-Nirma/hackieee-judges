@@ -2,7 +2,10 @@
 
 import { useEffect, useId, useRef } from "react";
 
-/** A native modal: the browser handles focus, Escape and the page behind it. Mount it to open it. */
+/**
+ * A native modal: the browser handles focus, Escape and the page behind it. Mount it to open it.
+ * Focus starts on the first control, or on the one marked data-focus.
+ */
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -10,6 +13,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    dialog?.querySelector<HTMLElement>("[data-focus]")?.focus();
     return () => dialog?.close();
   }, []);
 

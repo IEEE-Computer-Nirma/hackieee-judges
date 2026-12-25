@@ -73,23 +73,33 @@ export function ScoreShape({ score, className }: { score: ScoreValues | null; cl
   );
 }
 
-/** One block per team: filled once scored. Uneven panels are obvious without reading a number. */
-export function TeamBlocks({ teams }: { teams: { teamId: string; teamName: string; scored: boolean }[] }) {
+/** One block per team or judge, scored ones first. Progress is obvious without reading a number. */
+export function Blocks({ items }: { items: { id: string; label: string; done: boolean }[] }) {
   return (
     <span aria-hidden className="flex flex-wrap gap-[3px]">
-      {teams.map((t) => (
+      {items.toSorted((a, b) => Number(b.done) - Number(a.done)).map(({ id, label, done }) => (
         <span
-          key={t.teamId}
-          title={`${t.teamName}: ${t.scored ? "scored" : "not scored yet"}`}
-          className={cn(
-            "h-3.5 w-2 rounded-[2px] border transition-colors duration-500",
-            t.scored ? "border-spice bg-spice" : "border-control"
-          )}
+          key={id}
+          title={`${label}: ${done ? "scored" : "not scored yet"}`}
+          className={cn("h-3 w-1.5 rounded-[2px] transition-colors duration-500", done ? "bg-spice" : "bg-control/45")}
         />
       ))}
     </span>
   );
 }
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Averages show one decimal only when they need it. */
+export const points = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** Text fields and native selects share one look. */
+export const fieldClass =
+  "h-9 rounded-md border border-line bg-ground px-3 text-ink transition-colors hover:border-control disabled:text-ink-3 disabled:hover:border-line";
+
+export const Alert = ({ children, className }: { children: React.ReactNode; className?: string }) => (
+  <p role="alert" className={cn("rounded-md bg-alert-dim px-4 py-3 text-alert", className)}>{children}</p>
+);
 
 /** A message that takes the place of content: nothing here, or something went wrong. */
 export function Notice({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {

@@ -24,13 +24,28 @@ export const CRITERIA = [
 export type CriterionKey = (typeof CRITERIA)[number]["key"];
 export type ScoreValues = Record<CriterionKey, number>;
 
-export const MAX_PER_CRITERION = 10;
+export const MAX_PER_CRITERION = 5;
 export const MAX_TOTAL = CRITERIA.length * MAX_PER_CRITERION;
+
+/** The database refuses a fifth judge. Fewer than three is allowed, but the admin portal warns. */
+export const MAX_JUDGES = 4;
+export const MIN_JUDGES = 3;
+
+export interface Group {
+  id: string;
+  name: string;
+  /** New teams with this theme go here. Null takes teams that match no other group. */
+  theme: Theme | null;
+}
 
 export interface Judge {
   id: string;
   name: string;
-  theme: Theme;
+  /** The Google account they sign in with. Without one they can't sign in. */
+  email: string | null;
+  groupId: string | null;
+  /** May open the admin portal here. Organizers of the main site always can. */
+  isAdmin: boolean;
   isActive: boolean;
 }
 
@@ -40,6 +55,7 @@ export interface ProjectSummary {
   teamCode: string;
   teamName: string;
   theme: Theme | null;
+  groupId: string | null;
   title: string;
   tagline: string | null;
   submittedAt: string;
@@ -47,7 +63,7 @@ export interface ProjectSummary {
 }
 
 /** Everything a team filled in, loaded when a judge opens the project. */
-export interface ProjectDetail extends ProjectSummary {
+export interface ProjectDetail extends Omit<ProjectSummary, "groupId"> {
   leaderName: string;
   leaderUniversity: string;
   memberCount: number;
@@ -71,15 +87,19 @@ export interface Score extends Assignment, ScoreValues {
 /** The whole judging state, returned by every judging_* function in the database. */
 export interface Board {
   revision: number;
-  judgesPerTeam: number;
+  /** Active accounts on the main site's organizer list. */
+  organizers: { email: string; name: string | null }[];
+  groups: Group[];
   judges: Judge[];
   projects: ProjectSummary[];
   assignments: Assignment[];
   scores: Score[];
 }
 
-export interface AdminUser {
+/** Someone who is signed in, and what the board says they may do. */
+export interface Person {
   email: string;
-  name: string | null;
-  role: string;
+  name: string;
+  isAdmin: boolean;
+  judgeId: string | null;
 }

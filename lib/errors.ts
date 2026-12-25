@@ -1,13 +1,16 @@
 /** Codes raised by the judging_* functions, in words a judge or organizer can act on. */
 const MESSAGES: Record<string, string> = {
-  JUDGE_NOT_ACTIVE: "This judge is no longer on the panel. Go back and pick your name again.",
+  JUDGE_NOT_ACTIVE: "You are no longer on the judging panel. Ask an organizer if that's a mistake.",
   NOT_ASSIGNED: "This team was handed to another judge. Your list has been refreshed.",
-  JUDGE_NAME_TAKEN: "Another judge already has that name. Add an initial or surname to tell them apart.",
-  JUDGE_NOT_FOUND: "That judge was removed. The list has been refreshed.",
-  JUDGE_HAS_SCORES: "This judge has already scored teams, so their theme can't change.",
-  JUDGE_WRONG_THEME: "Pick a judge from the same theme as the team.",
-  ALREADY_SCORED: "This judge has already scored the team, so it can't be moved.",
-  ALREADY_ASSIGNED: "That judge already has this team.",
+  EMAIL_TAKEN: "Someone else already has that email. Check the removed people too.",
+  JUDGE_NOT_FOUND: "That person was removed. The list has been refreshed.",
+  GROUP_NOT_FOUND: "That group was deleted. The list has been refreshed.",
+  GROUP_FULL: "That group already has 4 judges. Move one out first.",
+  GROUP_NAME_TAKEN: "Another group already has that name.",
+  GROUP_HAS_TEAMS: "This group still has teams. Give them to another group first.",
+  TEAM_NOT_FOUND: "This team is no longer in the list.",
+  TOO_MANY_JUDGES: "A team can have 4 judges at most.",
+  ALREADY_SCORED: "A judge you took off has just scored this team, so they stay on it.",
 };
 
 /** An error whose message is safe and useful to show to the person using the portal. */

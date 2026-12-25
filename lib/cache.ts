@@ -32,15 +32,16 @@ interface Meta {
   fetchedAt: number;
 }
 
-export const BOARD_FRESH_MS = 20_000;
-const BOARD_FRESH_WITHOUT_REDIS_MS = 5_000;
+/** Only new or edited submissions wait for this. Everything done in the portal shows at once. */
+export const BOARD_FRESH_MS = 60_000;
+const BOARD_FRESH_WITHOUT_REDIS_MS = 15_000;
 const LOCAL_CHECK_MS = 1_000;
-const KEEP_SECONDS = 24 * 60 * 60;
+const KEEP_SECONDS = 2 * 60 * 60;
 const LOCK_MS = 8_000;
 
-const META_KEY = "hackieee:judging:meta:v1";
-const LOCK_KEY = "hackieee:judging:lock:v1";
-const boardKey = (etag: string) => `hackieee:judging:board:v1:${etag}`;
+const META_KEY = "hackieee:judging:meta:v2";
+const LOCK_KEY = "hackieee:judging:lock:v2";
+const boardKey = (etag: string) => `hackieee:judging:board:v2:${etag}`;
 
 /**
  * Two servers can finish out of order. Never let an older revision replace a newer one.

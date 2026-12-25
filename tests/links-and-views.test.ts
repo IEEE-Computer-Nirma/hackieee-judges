@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { allowsEmbedding, parseGitHubUrl, parseYouTubeId, safeHttpUrl } from "@/lib/links";
-import type { Board, Score } from "@/lib/types";
-import { buildJudgeView, buildLoads, buildPicker, buildResults, loadGap } from "@/lib/views";
+import type { Board, Score, Theme } from "@/lib/types";
+import { buildGroups, buildJudgeView, buildResults, canEvenOut, findPerson, usedOAuth } from "@/lib/views";
 
 vi.mock("server-only", () => ({}));
 
@@ -56,42 +56,74 @@ describe("links", () => {
 const score = (teamId: string, judgeId: string, each: number): Score => ({
   teamId, judgeId, technology: each, design: each, business: each, presentation: each, inspiration: each, total: each * 5, updatedAt: "",
 });
-const project = (teamId: string, theme: "healthcare" | "fintech") => ({
-  teamId, teamCode: teamId, teamName: `Team ${teamId}`, theme, title: teamId, tagline: null, submittedAt: "", updatedAt: "",
+const project = (teamId: string, theme: Theme, groupId: string) => ({
+  teamId, teamCode: teamId, teamName: `Team ${teamId}`, theme, groupId, title: teamId, tagline: null, submittedAt: "", updatedAt: "",
 });
 const board: Board = {
   revision: 1,
-  judgesPerTeam: 2,
-  judges: [
-    { id: "j1", name: "One", theme: "healthcare", isActive: true },
-    { id: "j2", name: "Two", theme: "healthcare", isActive: true },
-    { id: "j3", name: "Three", theme: "fintech", isActive: false },
+  organizers: [{ email: "lead@example.org", name: "Lead" }, { email: "both@example.org", name: null }],
+  groups: [
+    { id: "g1", name: "Health A", theme: "healthcare" },
+    { id: "g2", name: "Health B", theme: "healthcare" },
+    { id: "g3", name: "FinTech", theme: "fintech" },
   ],
-  projects: [project("a", "healthcare"), project("b", "healthcare"), project("c", "healthcare"), project("d", "fintech")],
+  judges: [
+    { id: "j1", name: "One", email: "one@example.org", groupId: "g1", isAdmin: false, isActive: true },
+    { id: "j2", name: "Two", email: "both@example.org", groupId: "g2", isAdmin: false, isActive: true },
+    { id: "j3", name: "Three", email: "three@example.org", groupId: null, isAdmin: true, isActive: false },
+    { id: "j4", name: "Four", email: "four@example.org", groupId: null, isAdmin: true, isActive: true },
+  ],
+  projects: [project("a", "healthcare", "g1"), project("b", "healthcare", "g1"), project("c", "healthcare", "g1"), project("d", "fintech", "g3")],
   assignments: [
     { teamId: "a", judgeId: "j1" }, { teamId: "a", judgeId: "j2" }, { teamId: "b", judgeId: "j1" }, { teamId: "c", judgeId: "j1" }, { teamId: "d", judgeId: "j3" },
   ],
-  scores: [score("a", "j1", 8), score("a", "j2", 6), score("b", "j1", 7), score("d", "j3", 2)],
+  scores: [score("a", "j1", 4), score("a", "j2", 3), score("b", "j1", 3.5), score("d", "j3", 1)],
 };
 
+describe("access", () => {
+  it("reads roles from the organizer list and the judge list", () => {
+    expect(findPerson(board, " Lead@Example.org ")).toEqual({ email: "lead@example.org", name: "Lead", isAdmin: true, judgeId: null });
+    expect(findPerson(board, "one@example.org")).toMatchObject({ isAdmin: false, judgeId: "j1" });
+    expect(findPerson(board, "both@example.org")).toMatchObject({ name: "Two", isAdmin: true, judgeId: "j2" });
+    expect(findPerson(board, "four@example.org")).toMatchObject({ isAdmin: true, judgeId: "j4" });
+  });
+
+  it("keeps out strangers and people who were removed", () => {
+    expect(findPerson(board, "three@example.org")).toBeNull();
+    expect(findPerson(board, "stranger@example.org")).toBeNull();
+    expect(findPerson(board, "")).toBeNull();
+  });
+
+  it("accepts Google sessions and refuses password ones", () => {
+    expect(usedOAuth([{ method: "oauth", timestamp: 1 }])).toBe(true);
+    expect(usedOAuth(["oauth"])).toBe(true);
+    expect(usedOAuth([{ method: "password", timestamp: 1 }])).toBe(false);
+    expect(usedOAuth(undefined)).toBe(false);
+  });
+});
+
 describe("views", () => {
-  it("shows a judge only their own teams and scores", () => {
+  it("shows a judge only their own teams and scores, and nobody's email", () => {
     const view = buildJudgeView(board, "j2")!;
     expect(view.teams.map((t) => t.teamId)).toEqual(["a"]);
-    expect(view.teams[0].score?.total).toBe(30);
-    expect(JSON.stringify(view)).not.toContain("j1");
+    expect(view.judge.group).toBe("Health B");
+    expect(view.teams[0].score?.total).toBe(15);
+    expect(JSON.stringify(view)).not.toMatch(/j1|example\.org/);
     expect(buildJudgeView(board, "j3")).toBeNull();
   });
 
-  it("lists active judges with their progress", () => {
-    expect(buildPicker(board).map((j) => [j.id, j.scored, j.assigned])).toEqual([["j1", 2, 3], ["j2", 1, 1]]);
-    expect(loadGap(buildLoads(board), "healthcare")).toBe(2);
+  it("counts teams per group and knows when they can be shared out", () => {
+    expect(buildGroups(board).map((g) => [g.group.name, g.judges.length, g.teams.length])).toEqual([
+      ["Health A", 1, 3], ["Health B", 1, 0], ["FinTech", 0, 1],
+    ]);
+    expect(canEvenOut(board)).toBe(true);
+    expect(canEvenOut({ ...board, scores: [...board.scores, score("c", "j1", 1)] })).toBe(false);
   });
 
   it("averages judges, ranks per theme and lets ties share a place", () => {
     const rows = buildResults(board);
-    expect(rows.map((r) => [r.project.teamId, r.average.total, r.rank, r.waiting])).toEqual([
-      ["a", 35, 1, 0], ["b", 35, 1, 0], ["d", 10, 1, 0],
+    expect(rows.map((r) => [r.project.teamId, r.average.total, r.rank, r.scored])).toEqual([
+      ["a", 17.5, 1, 2], ["b", 17.5, 1, 1], ["d", 5, 1, 1],
     ]);
   });
 });

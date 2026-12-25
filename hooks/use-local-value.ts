@@ -21,7 +21,7 @@ const read = (key: string) => {
   }
 };
 
-/** A string kept in this browser: unsaved scores and the last judge picked never touch the server. */
+/** A string kept in this browser: unsaved scores never touch the server. */
 export function useLocalValue(key: string): [string | null, (value: string | null) => void] {
   const value = useSyncExternalStore(subscribe, () => read(key), () => null);
   const setValue = useCallback(

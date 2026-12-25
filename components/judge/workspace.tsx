@@ -2,30 +2,39 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { RoleSwitch, SignOut } from "@/components/account";
 import { ScorePanel } from "@/components/judge/score-panel";
 import { Submission } from "@/components/judge/submission";
 import { TeamNav } from "@/components/judge/team-nav";
 import { Viewer } from "@/components/judge/viewer";
-import { LAST_JUDGE_KEY } from "@/components/picker";
 import { Notice, Wordmark } from "@/components/ui";
 import { useLive } from "@/hooks/use-live";
-import { useLocalValue } from "@/hooks/use-local-value";
 import { prefetch, useRemote } from "@/hooks/use-remote";
 import { cn } from "@/lib/cn";
-import { THEME_SHORT_LABELS, type ProjectDetail, type ScoreValues } from "@/lib/types";
+import type { ProjectDetail, ScoreValues } from "@/lib/types";
 import type { JudgeTeam, JudgeView } from "@/lib/views";
 
-const POLL_MS = 15_000;
+const POLL_MS = 30_000;
 const projectUrl = (team: JudgeTeam) => `/api/projects/${team.teamId}?v=${encodeURIComponent(team.updatedAt)}`;
 
-export function Workspace({ initial, initialTeamId }: { initial: { data: JudgeView; etag: string }; initialTeamId: string | null }) {
+export function Workspace({
+  initial,
+  initialTeamId,
+  isAdmin,
+  readOnly,
+}: {
+  initial: { data: JudgeView; etag: string };
+  initialTeamId: string | null;
+  isAdmin: boolean;
+  /** An admin looking at someone else's panel. The server refuses their scores too. */
+  readOnly: boolean;
+}) {
   const judgeId = initial.data.judge.id;
   const { data, error, post } = useLive<JudgeView>(`/api/judge/${judgeId}`, POLL_MS, initial);
-  const { judge, teams } = data ?? initial.data;
+  const { judge, teams } = data;
 
   const [chosenId, setChosenId] = useState(initialTeamId);
   const [expanded, setExpanded] = useState(false);
-  const [, rememberJudge] = useLocalValue(LAST_JUDGE_KEY);
 
   // Open on the team in the link, else the first one still to score.
   const current = teams.find((t) => t.teamId === chosenId) ?? teams.find((t) => !t.score) ?? teams[0] ?? null;
@@ -39,7 +48,6 @@ export function Workspace({ initial, initialTeamId }: { initial: { data: JudgeVi
 
   const { data: project, error: projectError, retry } = useRemote<ProjectDetail>(current ? projectUrl(current) : null);
 
-  useEffect(() => rememberJudge(judgeId), [judgeId, rememberJudge]);
   useEffect(() => {
     if (currentId) window.history.replaceState(null, "", `?team=${currentId}`);
   }, [currentId]);
@@ -56,22 +64,31 @@ export function Workspace({ initial, initialTeamId }: { initial: { data: JudgeVi
   return (
     <div className="flex min-h-(--screen) flex-col lg:h-(--screen)">
       <header className="flex h-14 shrink-0 items-center gap-6 border-b border-line px-5">
-        <Link href="/" aria-label="HackIEEE judging, back to the list of judges" className="rounded-sm max-sm:hidden">
-          <Wordmark />
-        </Link>
+        <Wordmark className="max-md:hidden" />
         <p className="min-w-0 truncate text-ink-2">
           <span className="text-ink">{judge.name}</span>
-          <span className="max-sm:hidden">, {THEME_SHORT_LABELS[judge.theme]} panel</span>
+          {judge.group && <span className="max-sm:hidden">, {judge.group}</span>}
         </p>
-        {error && (
-          <p role="status" className="ml-auto truncate text-[13px] text-alert">
-            {error.status === 0 ? "Offline. Your scores stay on this device until you save." : error.message}
-          </p>
-        )}
-        <Link href="/" className={cn("shrink-0 text-[13px] text-ink-2 underline-offset-4 hover:text-ink hover:underline", !error && "ml-auto")}>
-          Not you?
-        </Link>
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          {!readOnly && isAdmin && <RoleSwitch at="judge" judgeId={judgeId} />}
+          {!readOnly && <SignOut className="-mr-2.5" />}
+        </div>
       </header>
+
+      {readOnly && (
+        <p className="flex shrink-0 items-center gap-4 bg-spice-dim px-5 py-2 text-[13px]">
+          <span className="min-w-0 flex-1">This is what {judge.name} sees. Only they can save their scores.</span>
+          <Link href="/admin?view=judges" prefetch={false} className="shrink-0 text-sand underline-offset-4 hover:underline">Back to admin</Link>
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="shrink-0 bg-alert-dim px-5 py-2 text-[13px] text-alert">
+          {error.status === 0 ? "Offline. Your picks stay on this device until you save." : error.message}{" "}
+          {/* A full page load, so the server looks at the sign-in again. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          {(error.status === 401 || error.status === 403) && <a href="/" className="underline underline-offset-4">Sign in again. Your picks are kept.</a>}
+        </p>
+      )}
 
       {!current ? (
         <main className="flex-1">
@@ -92,6 +109,7 @@ export function Workspace({ initial, initialTeamId }: { initial: { data: JudgeVi
               judgeId={judgeId}
               team={current}
               next={nextUnscored}
+              readOnly={readOnly}
               onSave={save}
               onOpen={open}
             />

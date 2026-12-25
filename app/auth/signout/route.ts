@@ -1,9 +1,15 @@
+import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { authClient } from "@/lib/admin-auth";
+import { authClient, DEMO_COOKIE } from "@/lib/auth";
+import { isDemo } from "@/lib/db";
 
 export async function POST(request: NextRequest) {
-  // "local" ends this portal's session only, not the organizer's session on the main site.
-  const auth = await authClient();
-  await auth.auth.signOut({ scope: "local" });
-  return NextResponse.redirect(`${request.nextUrl.origin}/admin`, 303);
+  if (isDemo()) {
+    (await cookies()).delete(DEMO_COOKIE);
+  } else {
+    // "local" ends this portal's session only, not the one on the main site.
+    const { auth } = await authClient();
+    await auth.signOut({ scope: "local" });
+  }
+  return NextResponse.redirect(request.nextUrl.origin, 303);
 }

@@ -131,7 +131,7 @@ body {
   transition: transform 460ms var(--ease-expo);
 }
 
-/* The rising 0 to 10 scale. Bars fill one after the other, up to the chosen score. */
+/* The rising 0 to 5 scale. Bars fill one after the other, up to the chosen score. */
 .scale-bar {
   background: var(--color-raised);
   box-shadow: inset 0 0 0 1px var(--color-control);
@@ -143,7 +143,7 @@ body {
 .scale-bar[data-state="on"] {
   background: var(--color-spice);
   box-shadow: none;
-  transition-delay: calc(var(--i) * 18ms);
+  transition-delay: calc(var(--i) * 28ms);
 }
 .scale-bar[data-state="preview"] {
   background: color-mix(in srgb, var(--color-spice) 45%, var(--color-raised));
