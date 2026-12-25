@@ -72,10 +72,13 @@ describe("setup", () => {
 });
 
 describe("upgrade from the first version", () => {
-  it("turns themes into groups and halves the old 0 to 10 scores, once", async () => {
+  it.each([
+    { limits: "0 AND 10", given: [10, 7, 4, 0, 1], kept: [5, 4, 2, 0, 1] },
+    { limits: "1 AND 5", given: [5, 4, 2, 1, 1], kept: [5, 4, 2, 1, 1] },
+  ])("turns themes into groups and brings scores of $limits to 0 to 5, once", async ({ limits, given, kept }) => {
     const pg = await PGlite.create();
     await pg.exec(readFileSync("dev/main-site-tables.sql", "utf8"));
-    const range = (c: string) => `${c} SMALLINT NOT NULL CHECK (${c} BETWEEN 0 AND 10)`;
+    const range = (c: string) => `${c} SMALLINT NOT NULL CHECK (${c} BETWEEN ${limits})`;
     await pg.exec(`
       CREATE TABLE judging_settings (id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
         judges_per_team INT NOT NULL DEFAULT 1, revision BIGINT NOT NULL DEFAULT 1, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
@@ -97,7 +100,7 @@ describe("upgrade from the first version", () => {
         SELECT id, 'swe', 'P', 'D', 'https://github.com/a/b', 'https://youtu.be/abcdefghijk' FROM teams;
       INSERT INTO judge_assignments (team_id, judge_id) SELECT t.id, j.id FROM teams t, judge_profiles j WHERE j.name = 'Judge 5';
       INSERT INTO judge_scores (team_id, judge_id, technology, design, business, presentation, inspiration)
-        SELECT team_id, judge_id, 10, 7, 4, 0, 1 FROM judge_assignments;`);
+        SELECT team_id, judge_id, ${given.join(", ")} FROM judge_assignments;`);
 
     await pg.exec(JUDGING_SQL);
     await pg.exec(JUDGING_SQL);
@@ -105,7 +108,10 @@ describe("upgrade from the first version", () => {
     const { board } = rows[0];
     expect(board.judges).toHaveLength(5);
     expect(membersOf(board, "FinTech")).toHaveLength(4);
-    expect(board.scores[0]).toMatchObject({ technology: 5, design: 4, business: 2, presentation: 0, inspiration: 1, total: 12 });
+    const { technology, design, business, presentation, inspiration } = board.scores[0];
+    expect([technology, design, business, presentation, inspiration]).toEqual(kept);
+    await pg.exec("UPDATE judge_scores SET design = 0");
+    await expect(pg.exec("UPDATE judge_scores SET design = 6")).rejects.toThrow("judge_scores_design_check");
     // The judge who had scored keeps the team, and the group fills it up to four.
     expect(judgesOf(board, board.projects[0].teamId)).toHaveLength(4);
     expect(judgesOf(board, board.projects[0].teamId)).toContain(board.scores[0].judgeId);

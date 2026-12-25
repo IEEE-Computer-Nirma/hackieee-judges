@@ -97,10 +97,15 @@ FROM (VALUES
 WHERE NOT EXISTS (SELECT 1 FROM public.judge_groups);
 
 -- 7. Upgrade from the first version: judges had a theme instead of a group, and
---    scores went from 0 to 10. Does nothing on a new install or a second run.
+--    scores went from 0 to 10, or from 1 to 5 in one variant. Only 0 to 10 scores
+--    are halved. Does nothing on a new install or a second run.
 DO $$
 DECLARE
   v_criterion TEXT;
+  v_limits TEXT := (
+    SELECT string_agg(pg_get_constraintdef(oid), ' ') FROM pg_constraint
+    WHERE conrelid = 'public.judge_scores'::regclass AND contype = 'c'
+  );
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
@@ -119,14 +124,12 @@ BEGIN
     ALTER TABLE public.judge_profiles DROP COLUMN theme;
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conrelid = 'public.judge_scores'::regclass AND contype = 'c'
-      AND pg_get_constraintdef(oid) LIKE '%<= 10%'
-  ) THEN
+  IF v_limits LIKE '%<= 10%' OR v_limits LIKE '%>= 1)%' THEN
     FOREACH v_criterion IN ARRAY ARRAY['technology', 'design', 'business', 'presentation', 'inspiration'] LOOP
       EXECUTE format('ALTER TABLE public.judge_scores DROP CONSTRAINT %I', 'judge_scores_' || v_criterion || '_check');
-      EXECUTE format('UPDATE public.judge_scores SET %1$I = round(%1$I / 2.0)', v_criterion);
+      IF v_limits LIKE '%<= 10%' THEN
+        EXECUTE format('UPDATE public.judge_scores SET %1$I = round(%1$I / 2.0)', v_criterion);
+      END IF;
       EXECUTE format('ALTER TABLE public.judge_scores ADD CONSTRAINT %I CHECK (%I BETWEEN 0 AND 5)',
         'judge_scores_' || v_criterion || '_check', v_criterion);
     END LOOP;
