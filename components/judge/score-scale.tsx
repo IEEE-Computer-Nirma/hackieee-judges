@@ -7,19 +7,13 @@ import { MAX_PER_CRITERION } from "@/lib/types";
 
 const VALUES = Array.from({ length: MAX_PER_CRITERION + 1 }, (_, i) => i);
 
-/** One word per range, so a 7 means the same thing from the first team to the last. */
-export function scoreWord(value: number): string {
-  if (value === 0) return "Missing";
-  if (value <= 3) return "Weak";
-  if (value <= 6) return "Fair";
-  if (value <= 8) return "Strong";
-  return "Outstanding";
-}
+/** One word per score, so a 4 means the same thing from the first team to the last. */
+const WORDS = ["Missing", "Weak", "Fair", "Good", "Strong", "Outstanding"];
 
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto_5.25rem] gap-x-3 max-sm:grid-cols-[1fr_auto]";
-const STEP = "w-[21px] max-sm:w-full max-sm:flex-1";
+const STEP = "w-10 max-sm:w-full max-sm:flex-1";
 
-/** The numbers 0 to 10 once, above all five scales. */
+/** The numbers 0 to 5 once, above all five scales. */
 export function ScaleNumbers() {
   return (
     <div aria-hidden className={COLUMNS}>
@@ -32,38 +26,48 @@ export function ScaleNumbers() {
   );
 }
 
-/** A 0 to 10 scale that rises like a dune. Real radio buttons underneath, so arrow keys work. */
+/**
+ * A 0 to 5 scale that rises like a volume control. Click a bar, or press and drag across them.
+ * Real radio buttons underneath, so arrow keys work.
+ */
 export function ScoreScale({
   name,
   label,
   hint,
   value,
+  disabled,
   onChange,
 }: {
   name: string;
   label: string;
   hint: string;
   value: number | null;
+  disabled: boolean;
   onChange: (value: number) => void;
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const shown = hovered ?? value;
 
   return (
-    <fieldset className={cn(COLUMNS, "items-center py-1.5 max-sm:gap-y-1 short:py-[3px]")}>
-      <legend className="sr-only">{`${label}, 0 to 10. ${hint}`}</legend>
+    <fieldset disabled={disabled} className={cn(COLUMNS, "items-center py-1.5 max-sm:gap-y-1 short:py-[3px]")}>
+      <legend className="sr-only">{`${label}, 0 to ${MAX_PER_CRITERION}. ${hint}`}</legend>
       <div aria-hidden title={hint} className="min-w-0">
         <p className="leading-tight">{label}</p>
         <p className="mt-0.5 text-xs leading-snug text-pretty text-ink-3 tight:hidden">{hint}</p>
       </div>
 
-      <div className="flex h-9 items-end max-sm:order-last max-sm:col-span-2 short:h-8" onPointerLeave={() => setHovered(null)}>
+      <div className="flex h-9 touch-manipulation items-end select-none max-sm:order-last max-sm:col-span-2 short:h-8" onPointerLeave={() => setHovered(null)}>
         {VALUES.map((n) => (
           <label
             key={n}
-            title={`${n}, ${scoreWord(n).toLowerCase()}`}
-            onPointerEnter={(e) => e.pointerType === "mouse" && setHovered(n)}
-            className={cn("flex h-full cursor-pointer items-end px-[1.5px]", STEP)}
+            title={`${n}, ${WORDS[n].toLowerCase()}`}
+            onPointerDown={(e) => e.pointerType === "mouse" && e.button === 0 && !disabled && onChange(n)}
+            onPointerEnter={(e) => {
+              if (e.pointerType !== "mouse" || disabled) return;
+              setHovered(n);
+              if (e.buttons === 1) onChange(n);
+            }}
+            className={cn("flex h-full items-end px-0.5", !disabled && "cursor-pointer", STEP)}
           >
             <input
               type="radio"
@@ -71,7 +75,7 @@ export function ScoreScale({
               value={n}
               checked={value === n}
               onChange={() => onChange(n)}
-              aria-label={`${n} out of 10, ${scoreWord(n).toLowerCase()}`}
+              aria-label={`${n} out of ${MAX_PER_CRITERION}, ${WORDS[n].toLowerCase()}`}
               className="peer sr-only"
             />
             <span
@@ -87,7 +91,7 @@ export function ScoreScale({
                     ? "on"
                     : undefined
               }
-              style={{ height: `${22 + n * 7.8}%`, "--i": hovered === null ? n : 0 } as React.CSSProperties}
+              style={{ height: `${15 + n * 17}%`, "--i": hovered === null ? n : 0 } as React.CSSProperties}
             />
           </label>
         ))}
@@ -99,7 +103,7 @@ export function ScoreScale({
         ) : (
           <RollingNumber value={shown} className="text-lg" />
         )}
-        <p className="mt-1 text-xs leading-none text-ink-3">{shown === null ? "Not set" : scoreWord(shown)}</p>
+        <p className="mt-1 text-xs leading-none text-ink-3">{shown === null ? "Not set" : WORDS[shown]}</p>
       </div>
     </fieldset>
   );

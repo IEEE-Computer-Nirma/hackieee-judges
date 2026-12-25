@@ -1,26 +1,22 @@
 "use client";
 
+import { Ranking, UsersThree, Stack } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
-import { Judges } from "@/components/admin/judges";
-import { Overview } from "@/components/admin/overview";
-import { Results } from "@/components/admin/results";
-import { AccessDenied, SignIn } from "@/components/admin/sign-in";
+import { RoleSwitch, SignOut } from "@/components/account";
+import { Judges, PersonDialog } from "@/components/admin/judges";
+import { Scores } from "@/components/admin/scores";
 import { Teams } from "@/components/admin/teams";
-import { Button, Notice, Placeholder, Wordmark } from "@/components/ui";
+import { Button, buttonClass, Notice, Wordmark } from "@/components/ui";
 import type { AdminAction } from "@/app/api/admin/route";
 import { useLive } from "@/hooks/use-live";
 import { cn } from "@/lib/cn";
-import type { Board, Score } from "@/lib/types";
-import type { AdminView } from "@/lib/views";
+import { MIN_JUDGES, type Board, type Score } from "@/lib/types";
+import { buildTeamRows, type AdminView } from "@/lib/views";
 
-const POLL_MS = 3000;
-const TABS = [
-  { key: "scores", label: "Scores" },
-  { key: "teams", label: "Teams" },
-  { key: "judges", label: "Judges" },
-] as const;
-type Tab = (typeof TABS)[number]["key"];
+const POLL_MS = 10_000;
+const VIEWS = ["scores", "teams", "judges"] as const;
+type View = (typeof VIEWS)[number];
 
 /** Sends a change and returns an error message, or null when it worked. */
 export type Act = (action: AdminAction) => Promise<string | null>;
@@ -29,14 +25,14 @@ export const scoreKey = (s: Score) => `${s.teamId}:${s.judgeId}:${s.updatedAt}`;
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** Scores that arrived with the latest update, so their rows can light up for a moment. */
-function useFreshScores(board: Board | null): ReadonlySet<string> {
+function useFreshScores(board: Board): ReadonlySet<string> {
   const [previous, setPrevious] = useState(board);
   const [fresh, setFresh] = useState(NOTHING);
 
   if (board !== previous) {
-    const known = new Set(previous?.scores.map(scoreKey));
+    const known = new Set(previous.scores.map(scoreKey));
     setPrevious(board);
-    setFresh(previous && board ? new Set(board.scores.map(scoreKey).filter((key) => !known.has(key))) : NOTHING);
+    setFresh(new Set(board.scores.map(scoreKey).filter((key) => !known.has(key))));
   }
   useEffect(() => {
     if (fresh.size === 0) return;
@@ -47,107 +43,117 @@ function useFreshScores(board: Board | null): ReadonlySet<string> {
   return fresh;
 }
 
-export function Portal({ signInFailed }: { signInFailed: boolean }) {
-  const { data, error, refresh, post } = useLive<AdminView>("/api/admin", POLL_MS, null);
-  const [tab, setTab] = useState<Tab>("scores");
+export function Portal({ initial, initialView }: { initial: { data: AdminView; etag: string }; initialView: unknown }) {
+  const { data, error, post } = useLive<AdminView>("/api/admin", POLL_MS, initial);
+  const { me, board } = data;
+  const [view, setView] = useState<View>(VIEWS.find((v) => v === initialView) ?? "scores");
   const [judgeFilter, setJudgeFilter] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
   const act = useCallback<Act>((action) => post(action), [post]);
-  const board = data?.board ?? null;
   const fresh = useFreshScores(board);
 
-  if (error?.status === 401) return <SignIn failed={signInFailed} />;
-  if (error?.status === 403) return <AccessDenied message={error.message} />;
-  if (!data || !board) {
-    return error ? (
+  if (error?.status === 401 || error?.status === 403) {
+    return (
       <main className="grid min-h-(--screen) place-items-center">
-        <Notice title="The admin portal couldn't be loaded" action={<Button variant="primary" onClick={refresh}>Try again</Button>}>
-          {error.message}
+        {/* A full page load, so the server looks at the sign-in again. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <Notice title={error.message} action={<a href="/" className={buttonClass("primary")}>Go to sign-in</a>}>
+          Nothing you saved is lost.
         </Notice>
       </main>
-    ) : (
-      <Loading />
     );
   }
 
-  const showJudge = (judgeId: string) => {
+  function open(next: View, judgeId: string | null = null) {
+    setView(next);
     setJudgeFilter(judgeId);
-    setTab("teams");
-  };
+    window.history.replaceState(null, "", `?view=${next}`);
+  }
+
+  const active = board.judges.filter((j) => j.isActive);
+  const nav = [
+    { key: "scores", label: "Live scores", icon: Ranking, count: null, attention: null },
+    {
+      key: "teams", label: "Teams", icon: Stack, count: board.projects.length,
+      attention: buildTeamRows(board).some((t) => t.judges.length < MIN_JUDGES) ? "some teams need more judges" : null,
+    },
+    {
+      key: "judges", label: "Judges", icon: UsersThree, count: active.length,
+      attention: active.some((j) => !j.email) ? "some judges have no email" : null,
+    },
+  ] as const;
 
   return (
-    <div className="min-h-(--screen)">
-      <header className="sticky top-0 z-10 flex h-14 items-center gap-x-7 border-b border-line bg-ground px-6 max-md:gap-x-4 max-md:px-4">
-        <Wordmark className="max-sm:hidden" />
-        <nav aria-label="Admin sections" className="flex h-full">
-          {TABS.map(({ key, label }) => (
+    <div className="min-h-(--screen) xl:grid xl:grid-cols-[232px_minmax(0,1fr)]">
+      <aside className="top-0 z-10 flex border-line bg-ground max-xl:sticky max-xl:flex-wrap max-xl:items-center max-xl:gap-x-6 max-xl:border-b max-xl:px-6 max-md:px-4 xl:sticky xl:h-(--screen) xl:flex-col xl:border-r xl:p-4">
+        <Wordmark className="max-lg:hidden xl:mx-3 xl:mt-3 xl:mb-9 xl:self-start" />
+        <nav aria-label="Admin sections" className="flex max-xl:-ml-3 xl:flex-col xl:gap-0.5">
+          {nav.map(({ key, label, icon: Icon, count, attention }) => (
             <button
               key={key}
               type="button"
-              aria-current={tab === key ? "page" : undefined}
-              onClick={() => {
-                setTab(key);
-                setJudgeFilter(null);
-              }}
+              aria-current={view === key ? "page" : undefined}
+              onClick={() => open(key)}
               className={cn(
-                "relative h-full px-3 max-sm:px-2 transition-colors -outline-offset-4!",
-                tab === key ? "text-ink" : "text-ink-2 hover:text-ink"
+                "relative flex h-14 items-center gap-2.5 px-3 text-left transition-colors -outline-offset-4! xl:h-10 xl:rounded-md",
+                view === key ? "text-ink" : "text-ink-2 hover:text-ink"
               )}
             >
-              {label}
-              {tab === key && <motion.span layoutId="admin-tab" className="absolute inset-x-3 bottom-0 h-0.5 bg-ink max-sm:inset-x-2" />}
+              {view === key && (
+                <motion.span
+                  layoutId="admin-view"
+                  className="absolute inset-x-0 bottom-0 bg-ink max-xl:h-0.5 xl:inset-0 xl:rounded-md xl:bg-raised"
+                />
+              )}
+              <Icon size={18} aria-hidden className="relative max-sm:hidden" />
+              <span className="relative">{label}</span>
+              {attention && (
+                <span title={attention} className="relative size-1.5 rounded-full bg-alert">
+                  <span className="sr-only">, {attention}</span>
+                </span>
+              )}
+              {count !== null && <span className="relative ml-auto text-[13px] text-ink-3 tabular-nums max-xl:hidden">{count}</span>}
             </button>
           ))}
         </nav>
-        <p role="status" className={cn("ml-auto flex items-center gap-2 text-[13px]", error ? "text-alert" : "text-ink-2")}>
-          <span aria-hidden className={cn("size-2 rounded-full", error ? "bg-alert" : "bg-spice")} />
-          {error ? "Reconnecting" : "Live"}
-        </p>
-        <form action="/auth/signout" method="post" className="flex items-center gap-3">
-          <span className="max-w-48 truncate text-[13px] text-ink-2 max-md:hidden" title={data.admin.email}>
-            {data.admin.name ?? data.admin.email}
-          </span>
-          <Button type="submit" variant="quiet" className="-mr-3 max-sm:px-2">Sign out</Button>
-        </form>
-      </header>
 
-      <Overview board={board} act={act} selectedJudge={judgeFilter} onSelectJudge={showJudge} />
+        <div className="flex items-center gap-3 max-xl:ml-auto max-md:order-first max-md:w-full max-md:justify-between max-md:pt-3 xl:mt-auto xl:flex-col xl:items-stretch">
+          {me.judgeId ? (
+            <RoleSwitch at="admin" judgeId={me.judgeId} />
+          ) : (
+            <Button onClick={() => setJoining(true)} className="max-md:hidden">Join as a judge</Button>
+          )}
+          <div className="ml-auto max-xl:-mr-2.5 xl:ml-0 xl:border-t xl:border-line xl:px-3 xl:pt-4">
+            <p className="truncate max-xl:hidden">{me.name}</p>
+            <p className="truncate text-[13px] text-ink-3 max-xl:hidden" title={me.email}>{me.email}</p>
+            <div className="flex items-center justify-between xl:mt-2 xl:-ml-2.5">
+              <SignOut />
+              <p role="status" className={cn("flex items-center gap-2 text-[13px] max-xl:hidden", error ? "text-alert" : "text-ink-2")}>
+                <span aria-hidden className={cn("size-1.5 rounded-full", error ? "bg-alert" : "bg-spice")} />
+                {error ? "Reconnecting" : "Live"}
+              </p>
+            </div>
+          </div>
+        </div>
+      </aside>
 
-      <main key={tab} className="px-6 pt-8 pb-20 animate-rise max-md:px-4">
-        {tab === "scores" && <Results board={board} fresh={fresh} />}
-        {tab === "teams" && (
+      <main key={view} className="mx-auto w-full max-w-[1320px] min-w-0 px-8 pt-8 pb-28 animate-rise max-md:px-4">
+        {view === "scores" && <Scores board={board} act={act} fresh={fresh} onOpenJudge={(id) => open("teams", id)} />}
+        {view === "teams" && (
           <Teams board={board} act={act} fresh={fresh} judgeFilter={judgeFilter} onClearJudge={() => setJudgeFilter(null)} />
         )}
-        {tab === "judges" && <Judges board={board} act={act} />}
+        {view === "judges" && <Judges board={board} act={act} me={me} />}
       </main>
-    </div>
-  );
-}
 
-function Loading() {
-  return (
-    <div role="status" aria-label="Loading the admin portal">
-      <div className="flex h-14 items-center border-b border-line px-6">
-        <Wordmark />
-      </div>
-      <div className="grid gap-10 border-b border-line px-6 py-7 lg:grid-cols-[240px_1fr]">
-        <Placeholder className="h-16 w-40" />
-        <div className="grid gap-x-10 gap-y-6 md:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="space-y-4">
-              <Placeholder className="w-28" />
-              <Placeholder />
-              <Placeholder />
-              <Placeholder />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="space-y-5 px-6 pt-10">
-        <Placeholder className="w-48" />
-        <Placeholder />
-        <Placeholder />
-        <Placeholder />
-      </div>
+      {joining && (
+        <PersonDialog
+          board={board}
+          act={act}
+          person={{ id: null, name: me.name === me.email ? "" : me.name, email: me.email, groupId: null, isAdmin: false }}
+          title="Join as a judge"
+          onClose={() => setJoining(false)}
+        />
+      )}
     </div>
   );
 }

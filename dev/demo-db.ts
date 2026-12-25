@@ -9,11 +9,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { fromDatabase } from "@/lib/errors";
 import type { Board, Theme } from "@/lib/types";
 
-const JUDGES: Record<Theme, string[]> = {
-  healthcare: ["Dr. Meera Iyer", "Anil Kapadia", "Farah Sheikh"],
-  sustainability: ["Rohan Deshmukh", "Prof. Sunita Rao", "Vikram Nair"],
-  fintech: ["Ishita Banerjee", "Karan Malhotra", "Dr. Leela Thomas"],
-};
+const JUDGES = [
+  "Meera Iyer", "Anil Kapadia", "Farah Sheikh",
+  "Rohan Deshmukh", "Sunita Rao", "Vikram Nair",
+  "Ishita Banerjee", "Karan Malhotra", "Leela Thomas",
+];
 
 interface Sample {
   team: string;
@@ -173,11 +173,11 @@ const SAMPLES: Sample[] = [
 ];
 
 const SAMPLE_SCORES = [
-  [8, 7, 6, 9, 8],
-  [6, 8, 7, 7, 9],
-  [9, 6, 8, 7, 7],
-  [7, 7, 5, 8, 6],
-  [8, 9, 8, 6, 9],
+  [4, 4, 3, 5, 4],
+  [3, 4, 4, 3, 5],
+  [5, 3, 4, 4, 3],
+  [3, 3, 2, 4, 3],
+  [4, 5, 4, 3, 5],
 ];
 
 async function create(): Promise<PGlite> {
@@ -206,20 +206,18 @@ async function create(): Promise<PGlite> {
   }
 
   await pg.exec(read("supabase/judging-schema.sql"));
-  for (const [theme, names] of Object.entries(JUDGES)) {
-    for (const [i, name] of names.entries()) {
-      await pg.query(
-        `UPDATE judge_profiles SET name = $1
-         WHERE id = (SELECT id FROM judge_profiles WHERE theme = $2 ORDER BY created_at, id OFFSET $3 LIMIT 1)`,
-        [name, theme, i]
-      );
-    }
+  await pg.exec("INSERT INTO admin_users (email, full_name) VALUES ('organizer@example.com', 'Tara Joshi')");
+  const { rows: seeded } = await pg.query<{ id: string }>("SELECT id FROM judge_profiles ORDER BY created_at");
+  for (const [i, name] of JUDGES.entries()) {
+    // The last one has no email yet, to show how that looks.
+    const email = i < JUDGES.length - 1 ? `${name.toLowerCase().replace(" ", ".")}@example.com` : null;
+    await pg.query("UPDATE judge_profiles SET name = $1, email = $2 WHERE id = $3", [name, email, seeded[i].id]);
   }
 
   const { rows } = await pg.query<{ board: Board }>("SELECT judging_refresh() AS board");
-  for (const [i, scores] of SAMPLE_SCORES.entries()) {
-    const { judgeId, teamId } = rows[0].board.assignments[i * 2];
-    await pg.query("SELECT judging_submit_score($1, $2, $3, $4, $5, $6, $7)", [judgeId, teamId, ...scores]);
+  for (const [i, { judgeId, teamId }] of rows[0].board.assignments.entries()) {
+    if (i % 5 > 1) continue;
+    await pg.query("SELECT judging_submit_score($1, $2, $3, $4, $5, $6, $7)", [judgeId, teamId, ...SAMPLE_SCORES[(i * 3) % 7 % 5]]);
   }
   return pg;
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import { BoardCache, ValueCache, type CachedBoard } from "@/lib/cache";
-import { callDb } from "@/lib/db";
+import { callDb, type Args } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { loadRepoTree, repoTtlSeconds, type RepoTree } from "@/lib/github";
 import { createRedis } from "@/lib/redis";
@@ -24,7 +24,7 @@ function caches() {
 export const getBoard = (): Promise<CachedBoard> => caches().board.get();
 
 /** Runs a judging_* function that changes something, and caches the board it returns. */
-export async function writeBoard(fn: string, args: Record<string, string | number | boolean | null>) {
+export async function writeBoard(fn: string, args: Args) {
   return caches().board.put(await callDb<Board>(fn, args));
 }
 

@@ -6,9 +6,9 @@ export default function NotFound() {
     <main className="grid min-h-(--screen) place-items-center">
       <Notice
         title="This page isn't here"
-        action={<Link href="/" className={buttonClass("primary")}>Pick your name</Link>}
+        action={<Link href="/" className={buttonClass("primary")}>Go to the start</Link>}
       >
-        If you opened a saved judge link, that judge may have been removed from the panel.
+        It may be an old link, or that judge was removed from the panel.
       </Notice>
     </main>
   );

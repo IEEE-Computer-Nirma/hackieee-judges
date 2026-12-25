@@ -20,8 +20,9 @@ export async function createDb() {
     async reset() {
       count = 0;
       await pg.exec(`RESET ROLE;
-        TRUNCATE teams, project_submissions, admin_users, judge_profiles, judge_assignments, judge_scores;
-        UPDATE judging_settings SET judges_per_team = 1, revision = 1;`);
+        TRUNCATE teams, project_submissions, admin_users,
+          judge_groups, judge_profiles, judge_team_groups, judge_assignments, judge_scores;
+        UPDATE judging_settings SET revision = 1;`);
       await pg.exec(JUDGING_SQL);
     },
     async call(fn: string, ...args: unknown[]): Promise<Board> {
@@ -51,10 +52,10 @@ export async function createDb() {
   };
 }
 
-/** Teams per active judge of a theme, smallest first. */
-export function loads(board: Board, theme: Theme): number[] {
-  return board.judges
-    .filter((j) => j.isActive && j.theme === theme)
-    .map((j) => board.assignments.filter((a) => a.judgeId === j.id).length)
-    .sort((a, b) => a - b);
+/** Teams per group, by group name. */
+export function teamsPerGroup(board: Board): Record<string, number> {
+  return Object.fromEntries(board.groups.map((g) => [g.name, board.projects.filter((p) => p.groupId === g.id).length]));
 }
+
+export const judgesOf = (board: Board, teamId: string) =>
+  board.assignments.filter((a) => a.teamId === teamId).map((a) => a.judgeId);

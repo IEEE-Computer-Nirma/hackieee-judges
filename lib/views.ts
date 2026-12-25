@@ -1,11 +1,28 @@
-import type { AdminUser, Board, Judge, ProjectSummary, Score, Theme } from "@/lib/types";
+import type { Board, Group, Judge, Person, ProjectSummary, Score } from "@/lib/types";
 
-export interface PickerJudge {
-  id: string;
-  name: string;
-  theme: Theme;
-  assigned: number;
-  scored: number;
+/**
+ * Roles come from the board, so checking them never reads the database. Admins are the main
+ * site's active organizers plus anyone marked as admin here. Judges are active people with this email.
+ */
+export function findPerson(board: Board, email: string): Person | null {
+  const wanted = email.trim().toLowerCase();
+  const organizer = board.organizers.find((o) => o.email === wanted);
+  const judge = board.judges.find((j) => j.isActive && j.email === wanted);
+  if (!organizer && !judge) return null;
+  return {
+    email: wanted,
+    name: judge?.name ?? organizer?.name ?? wanted,
+    isAdmin: Boolean(organizer || judge?.isAdmin),
+    judgeId: judge?.id ?? null,
+  };
+}
+
+/**
+ * The main site also has passwords, and a password account doesn't prove who owns the email.
+ * Only sessions that came through a provider such as Google count here.
+ */
+export function usedOAuth(amr: unknown): boolean {
+  return Array.isArray(amr) && amr.some((entry) => (typeof entry === "string" ? entry : entry?.method) === "oauth");
 }
 
 export interface JudgeTeam {
@@ -20,20 +37,8 @@ export interface JudgeTeam {
 /** What one judge may see: their own teams and their own scores, nobody else's. */
 export interface JudgeView {
   revision: number;
-  judge: Judge;
+  judge: { id: string; name: string; group: string | null };
   teams: JudgeTeam[];
-}
-
-export function buildPicker(board: Board): PickerJudge[] {
-  return board.judges
-    .filter((j) => j.isActive)
-    .map((j) => ({
-      id: j.id,
-      name: j.name,
-      theme: j.theme,
-      assigned: board.assignments.filter((a) => a.judgeId === j.id).length,
-      scored: board.scores.filter((s) => s.judgeId === j.id).length,
-    }));
 }
 
 export function buildJudgeView(board: Board, judgeId: string): JudgeView | null {
@@ -43,7 +48,7 @@ export function buildJudgeView(board: Board, judgeId: string): JudgeView | null 
   const scores = new Map(board.scores.filter((s) => s.judgeId === judgeId).map((s) => [s.teamId, s]));
   return {
     revision: board.revision,
-    judge,
+    judge: { id: judge.id, name: judge.name, group: board.groups.find((g) => g.id === judge.groupId)?.name ?? null },
     teams: board.projects
       .filter((p) => mine.has(p.teamId))
       .map(({ teamId, teamName, title, tagline, updatedAt }) => ({
@@ -55,13 +60,12 @@ export function buildJudgeView(board: Board, judgeId: string): JudgeView | null 
 /** What the admin portal receives on every poll. */
 export interface AdminView {
   revision: number;
-  admin: AdminUser;
+  me: Person;
   board: Board;
 }
 
 export interface JudgeLoad {
   judge: Judge;
-  /** One entry per team, scored teams first. */
   teams: { teamId: string; teamName: string; scored: boolean }[];
   scored: number;
 }
@@ -71,21 +75,40 @@ export function buildLoads(board: Board): JudgeLoad[] {
   const scored = new Set(board.scores.map((s) => `${s.teamId}:${s.judgeId}`));
   return board.judges.map((judge) => {
     const teams = board.assignments
-      .filter((a) => a.judgeId === judge.id && names.has(a.teamId))
+      .filter((a) => a.judgeId === judge.id)
       .map((a) => ({
         teamId: a.teamId,
-        teamName: names.get(a.teamId)!,
+        teamName: names.get(a.teamId) ?? "",
         scored: scored.has(`${a.teamId}:${a.judgeId}`),
-      }))
-      .sort((a, b) => Number(b.scored) - Number(a.scored));
+      }));
     return { judge, teams, scored: teams.filter((t) => t.scored).length };
   });
 }
 
-/** Largest gap between two active judges of a theme. More than 1 means it can be evened out. */
-export function loadGap(loads: JudgeLoad[], theme: Theme): number {
-  const counts = loads.filter((l) => l.judge.isActive && l.judge.theme === theme).map((l) => l.teams.length);
-  return counts.length ? Math.max(...counts) - Math.min(...counts) : 0;
+export interface GroupLoad {
+  group: Group;
+  judges: JudgeLoad[];
+  teams: ProjectSummary[];
+}
+
+export function buildGroups(board: Board): GroupLoad[] {
+  const loads = buildLoads(board).filter((l) => l.judge.isActive);
+  return board.groups.map((group) => ({
+    group,
+    judges: loads.filter((l) => l.judge.groupId === group.id),
+    teams: board.projects.filter((p) => p.groupId === group.id),
+  }));
+}
+
+/** True when sharing teams evenly between two groups of a theme would move something. */
+export function canEvenOut(board: Board): boolean {
+  const scored = new Set(board.scores.map((s) => s.teamId));
+  const groups = buildGroups(board).filter((g) => g.judges.length > 0);
+  return groups.some(
+    (a) =>
+      a.teams.some((t) => !scored.has(t.teamId)) &&
+      groups.some((b) => b.group.theme === a.group.theme && a.teams.length - b.teams.length >= 2)
+  );
 }
 
 export interface TeamRow {
@@ -93,45 +116,38 @@ export interface TeamRow {
   judges: { judge: Judge; score: Score | null }[];
 }
 
+/** Judges are in the same order on every team, so the rows can be compared. */
 export function buildTeamRows(board: Board): TeamRow[] {
-  const judges = new Map(board.judges.map((j) => [j.id, j]));
+  const assigned = new Set(board.assignments.map((a) => `${a.teamId}:${a.judgeId}`));
   const scores = new Map(board.scores.map((s) => [`${s.teamId}:${s.judgeId}`, s]));
   return board.projects.map((project) => ({
     project,
-    judges: board.assignments
-      .filter((a) => a.teamId === project.teamId && judges.has(a.judgeId))
-      .map((a) => ({
-        judge: judges.get(a.judgeId)!,
-        score: scores.get(`${a.teamId}:${a.judgeId}`) ?? null,
-      })),
+    judges: board.judges
+      .filter((judge) => assigned.has(`${project.teamId}:${judge.id}`))
+      .map((judge) => ({ judge, score: scores.get(`${project.teamId}:${judge.id}`) ?? null })),
   }));
 }
 
-export interface ResultRow {
-  project: ProjectSummary;
-  scores: { judge: Judge; score: Score }[];
-  /** Judges who still have to score this team. */
-  waiting: number;
+export interface ResultRow extends TeamRow {
+  /** Judges who have scored this team. */
+  scored: number;
   average: Pick<Score, "technology" | "design" | "business" | "presentation" | "inspiration" | "total">;
   /** Place within the theme. Equal totals share a place. */
   rank: number;
 }
 
-/** Judged teams only, best first inside each theme. */
+/** Judged teams only, best first. A team's result is the average of the judges who scored it. */
 export function buildResults(board: Board): ResultRow[] {
   const mean = (scores: Score[], key: keyof ResultRow["average"]) =>
     scores.reduce((sum, s) => sum + s[key], 0) / scores.length;
 
   const rows = buildTeamRows(board)
-    .map(({ project, judges }) => {
-      const scores = judges.flatMap(({ judge, score }) => (score ? [{ judge, score }] : []));
-      return { project, scores, waiting: judges.length - scores.length };
-    })
-    .filter((row) => row.scores.length > 0)
-    .map((row) => {
-      const all = row.scores.map((s) => s.score);
-      return {
+    .flatMap((row) => {
+      const all = row.judges.flatMap(({ score }) => (score ? [score] : []));
+      if (all.length === 0) return [];
+      return [{
         ...row,
+        scored: all.length,
         rank: 0,
         average: {
           technology: mean(all, "technology"),
@@ -141,7 +157,7 @@ export function buildResults(board: Board): ResultRow[] {
           inspiration: mean(all, "inspiration"),
           total: mean(all, "total"),
         },
-      };
+      }];
     })
     .sort((a, b) => b.average.total - a.average.total || a.project.teamName.localeCompare(b.project.teamName));
 

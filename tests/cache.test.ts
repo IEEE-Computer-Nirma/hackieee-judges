@@ -5,10 +5,11 @@ import type { Board } from "@/lib/types";
 
 const board = (revision: number, teams = 0): Board => ({
   revision,
-  judgesPerTeam: 1,
+  organizers: [],
+  groups: [],
   judges: [],
   projects: Array.from({ length: teams }, (_, i) => ({
-    teamId: String(i), teamCode: "", teamName: "", theme: null, title: "", tagline: null, submittedAt: "", updatedAt: "",
+    teamId: String(i), teamCode: "", teamName: "", theme: null, groupId: null, title: "", tagline: null, submittedAt: "", updatedAt: "",
   })),
   assignments: [],
   scores: [],
@@ -104,7 +105,7 @@ describe("BoardCache", () => {
       time += 2_000;
       await cache.get();
       expect(load).toHaveBeenCalledTimes(1);
-      time += 5_000;
+      time += 15_000;
       await cache.get();
       expect(load).toHaveBeenCalledTimes(2);
     }

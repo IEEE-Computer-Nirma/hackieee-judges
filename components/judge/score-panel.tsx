@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { ScaleNumbers, ScoreScale } from "@/components/judge/score-scale";
 import { Button, RollingNumber } from "@/components/ui";
 import { useLocalValue } from "@/hooks/use-local-value";
-import { CRITERIA, MAX_TOTAL, type CriterionKey, type Score, type ScoreValues } from "@/lib/types";
+import { CRITERIA, MAX_PER_CRITERION, MAX_TOTAL, type CriterionKey, type Score, type ScoreValues } from "@/lib/types";
 import type { JudgeTeam } from "@/lib/views";
 
 type Draft = Partial<Record<CriterionKey, number>>;
@@ -16,7 +16,7 @@ function parseDraft(raw: string | null): Draft {
     return Object.fromEntries(
       CRITERIA.flatMap(({ key }) => {
         const value = parsed[key];
-        return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 10 ? [[key, value]] : [];
+        return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_PER_CRITERION ? [[key, value]] : [];
       })
     );
   } catch {
@@ -33,22 +33,24 @@ export function ScorePanel({
   judgeId,
   team,
   next,
+  readOnly,
   onSave,
   onOpen,
 }: {
   judgeId: string;
   team: JudgeTeam;
   next: JudgeTeam | null;
+  readOnly: boolean;
   onSave: (teamId: string, scores: ScoreValues) => Promise<string | null>;
   onOpen: (teamId: string) => void;
 }) {
   // Every pick is kept in this browser until it is saved, so a refresh loses nothing.
-  const [rawDraft, setDraft] = useLocalValue(`judging:draft:${judgeId}:${team.teamId}`);
+  const [rawDraft, setDraft] = useLocalValue(`judging:draft:v2:${judgeId}:${team.teamId}`);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const saved = useMemo(() => savedValues(team.score), [team.score]);
-  const values = useMemo(() => ({ ...saved, ...parseDraft(rawDraft) }), [saved, rawDraft]);
+  const values = useMemo(() => ({ ...saved, ...(readOnly ? {} : parseDraft(rawDraft)) }), [saved, rawDraft, readOnly]);
 
   const left = CRITERIA.filter(({ key }) => values[key] === undefined).length;
   const changed = CRITERIA.some(({ key }) => values[key] !== saved[key]);
@@ -68,7 +70,9 @@ export function ScorePanel({
 
   const status =
     error ??
-    (saving
+    (readOnly
+      ? team.score ? "Saved scores" : "Not scored yet"
+      : saving
       ? "Saving your scores"
       : settled
         ? next
@@ -92,6 +96,7 @@ export function ScorePanel({
           label={label}
           hint={hint}
           value={values[key] ?? null}
+          disabled={readOnly}
           onChange={(value) => {
             setError(null);
             setDraft(JSON.stringify({ ...parseDraft(rawDraft), [key]: value }));
@@ -106,10 +111,10 @@ export function ScorePanel({
           <span className="text-ink-3">/{MAX_TOTAL}</span>
         </p>
         <p role="status" className={`min-w-0 flex-1 text-[13px] ${error ? "text-alert" : "text-ink-2"}`}>
-          {settled && <Check size={14} weight="bold" aria-hidden className="mr-1.5 inline animate-check text-sand" />}
+          {settled && !readOnly && <Check size={14} weight="bold" aria-hidden className="mr-1.5 inline animate-check text-sand" />}
           {status}
         </p>
-        {settled && next ? (
+        {readOnly ? null : settled && next ? (
           <Button key="next" variant="primary" onClick={() => onOpen(next.teamId)} className="group animate-rise">
             Next team
             <ArrowRight size={16} aria-hidden className="transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
