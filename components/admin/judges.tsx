@@ -41,7 +41,7 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[22px] leading-tight font-medium">Judges</h1>
-          <p className="mt-1.5 text-pretty text-ink-2">
+          <p className="mt-1 text-pretty text-ink-2">
             They sign in with the email you add here, using Google or a password you set. They see only the teams you allocate to them.
           </p>
         </div>
@@ -52,13 +52,22 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
       </div>
       {error && <Alert className="mt-6">{error}</Alert>}
 
-      <div className="mt-9 space-y-11">
+      <div className="mt-5 space-y-10">
         {active.length === 0 ? (
           <p className="border-t border-line pt-4 text-ink-2">Nobody yet. Add the first judge with their name and email.</p>
         ) : (
-          <ul className="divide-y divide-line border-y border-line">
-            {active.map((load) => <PersonRow key={load.judge.id} load={load} act={run} me={me} onOpen={setOpen} />)}
-          </ul>
+          <div className="@container -mx-3">
+            <div aria-hidden className={cn("hidden gap-x-4 px-3 py-1.5 text-[13px] text-ink-3 @3xl:grid", COLUMNS)}>
+              <span>Name</span>
+              <span>Email</span>
+              <span>Signs in with</span>
+              <span>Teams</span>
+              <span className="pl-3">Role</span>
+            </div>
+            <ul className="divide-y divide-line border-y border-line">
+              {active.map((load) => <PersonRow key={load.judge.id} load={load} act={run} me={me} onOpen={setOpen} />)}
+            </ul>
+          </div>
         )}
 
         <section aria-labelledby="organizers">
@@ -117,6 +126,8 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
   );
 }
 
+const COLUMNS = "@3xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_8.5rem_7rem_6.5rem_6.75rem]";
+
 const IconButton = ({ label, ...props }: { label: string } & React.ComponentProps<"button">) => (
   <Button variant="quiet" className="w-9 px-0" aria-label={label} title={label} {...props} />
 );
@@ -133,28 +144,26 @@ function PersonRow({ load, act, me, onOpen }: { load: JudgeLoad; act: Act; me: P
   }
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_7rem_auto]">
-      <div className="min-w-0 max-sm:col-span-2">
-        <p className="truncate">
-          {judge.name}
-          {judge.email === me.email && <span className="text-ink-3"> (you)</span>}
-        </p>
-        {judge.email ? (
-          <p className="truncate text-[13px] text-ink-3">
-            {judge.email}, {judge.passwordSetAt ? "Google or password" : "Google only"}
-          </p>
-        ) : (
-          <button type="button" className="text-[13px] text-alert underline-offset-4 hover:underline" onClick={() => onOpen({ kind: "person", person })}>
-            Add an email so they can sign in
-          </button>
-        )}
-      </div>
+    <li className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-1.5 text-[13px] text-ink-2 transition-colors hover:bg-panel", COLUMNS)}>
+      <p className="truncate text-sm text-ink @max-3xl:col-span-2">
+        {judge.name}
+        {judge.email === me.email && <span className="text-ink-3"> (you)</span>}
+      </p>
+      {judge.email ? (
+        <p className="truncate @max-3xl:col-span-2" title={judge.email}>{judge.email}</p>
+      ) : (
+        <button type="button" className="text-left text-alert underline-offset-4 hover:underline @max-3xl:col-span-2" onClick={() => onOpen({ kind: "person", person })}>
+          Add an email so they can sign in
+        </button>
+      )}
+      <p>{!judge.email ? "Can't sign in yet" : judge.passwordSetAt ? "Google or password" : "Google"}</p>
+      <p className="tabular-nums">{load.teams.length === 0 ? "No teams" : `${load.scored} of ${load.teams.length} scored`}</p>
       <select
         aria-label={`Role of ${judge.name}`}
         value={judge.isAdmin ? "admin" : "judge"}
         disabled={busy}
         onChange={(e) => void setRole(e.target.value === "admin")}
-        className={cn(fieldClass, "w-28 px-2")}
+        className={cn(fieldClass, "w-26 @max-3xl:-ml-3 border-transparent bg-transparent px-2 text-sm hover:border-control")}
       >
         <option value="judge">Judge</option>
         <option value="admin">Admin</option>

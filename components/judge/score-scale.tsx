@@ -98,11 +98,10 @@ export function ScoreScale({
       </div>
 
       <div aria-hidden className="text-right">
-        {shown === null ? (
-          <p className="text-lg leading-none text-ink-3">-</p>
-        ) : (
-          <RollingNumber value={shown} className="text-lg" />
-        )}
+        {/* One fixed height, so the bars don't move under the pointer when the first score is picked. */}
+        <p className="flex h-4.5 justify-end text-lg leading-none text-ink-3">
+          {shown === null ? "-" : <RollingNumber value={shown} className="leading-none text-ink" />}
+        </p>
         <p className="mt-1 text-xs leading-none text-ink-3">{shown === null ? "Not set" : WORDS[shown]}</p>
       </div>
     </fieldset>

@@ -63,13 +63,11 @@ export function Workspace({
 
   return (
     <div className="flex min-h-(--screen) flex-col lg:h-(--screen)">
-      <header className="flex h-14 shrink-0 items-center gap-6 border-b border-line px-5">
-        <Wordmark className="max-md:hidden" />
-        <p className="min-w-0 truncate">
-          {judge.name}
-        </p>
-        <p className="ml-auto shrink-0 text-[13px] text-ink-3 max-md:hidden">Judging is on {DATES.judging}</p>
-        <div className="flex shrink-0 items-center gap-3 max-md:ml-auto">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-6 border-b border-line px-5 lg:h-14 lg:flex-nowrap">
+        <Wordmark className="shrink-0 max-xl:hidden" />
+        {current && <TeamNav teams={teams} waiting={waiting} current={current} onOpen={open} />}
+        <p className="max-w-52 truncate text-ink-2 lg:ml-auto">{judge.name}</p>
+        <div className="flex h-12 shrink-0 items-center gap-3 max-lg:ml-auto">
           {!readOnly && isAdmin && <RoleSwitch at="judge" judgeId={judgeId} />}
           {!readOnly && <SignOut className="-mr-2.5" />}
         </div>
@@ -115,7 +113,6 @@ export function Workspace({
             aria-label="Submission and scores"
             className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", expanded && "lg:hidden")}
           >
-            <TeamNav teams={teams} waiting={waiting} current={current} onOpen={open} />
             <Submission key={current.teamId} team={current} project={project} error={projectError} onRetry={retry} />
             <ScorePanel
               key={`score-${current.teamId}`}

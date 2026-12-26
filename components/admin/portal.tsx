@@ -135,7 +135,7 @@ export function Portal({ initial, initialView }: { initial: { data: AdminView; e
         </div>
       </aside>
 
-      <main key={view} className="mx-auto w-full max-w-[1320px] min-w-0 px-8 pt-8 pb-28 animate-rise max-md:px-4">
+      <main key={view} className="mx-auto w-full max-w-[1320px] min-w-0 px-8 pt-6 pb-16 animate-rise max-md:px-4">
         {view === "teams" && <Teams board={board} act={act} />}
         {view === "scores" && <Scores board={board} fresh={fresh} />}
         {view === "judges" && <Judges board={board} act={act} me={me} />}

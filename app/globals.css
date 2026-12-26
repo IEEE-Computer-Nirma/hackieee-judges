@@ -341,7 +341,7 @@ dialog::backdrop {
 }
 @supports not (anchor-name: --a) {
   .team-menu {
-    top: 108px;
+    top: 52px;
     left: 20px;
   }
 }

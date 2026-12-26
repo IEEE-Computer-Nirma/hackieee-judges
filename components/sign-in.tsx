@@ -16,13 +16,13 @@ export function SignIn({
 }) {
   return (
     <div className="grid min-h-(--screen) max-lg:grid-rows-[minmax(200px,34dvh)_1fr] lg:grid-cols-[minmax(440px,5fr)_7fr]">
-      <main className="flex flex-col px-6 py-10 sm:px-10 lg:order-first lg:px-16 lg:py-12">
+      <main className="flex flex-col px-6 py-8 sm:px-10 lg:order-first lg:px-16">
         <Wordmark className="h-[13px] self-start max-lg:hidden" />
-        <div className="my-auto w-full max-w-sm animate-rise lg:py-10">
-          <h1 className="text-[32px] leading-[1.15] font-medium tracking-[-0.015em] text-balance">
+        <div className="my-auto w-full max-w-sm animate-rise lg:py-6">
+          <h1 className="text-[28px] leading-[1.15] font-medium tracking-[-0.015em] text-balance">
             {unknownEmail ? "This account isn't on the list" : "Sign in to the judges portal"}
           </h1>
-          <p className="mt-3 text-[15px] text-ink-2">
+          <p className="mt-2.5 text-ink-2">
             {unknownEmail ? (
               <>
                 You&apos;re signed in as <span className="wrap-anywhere text-ink">{unknownEmail}</span>. Ask an organizer to add this email, or use
@@ -33,13 +33,13 @@ export function SignIn({
             )}
           </p>
           {problem && <Alert className="mt-6">{problem}</Alert>}
-          <form action="/auth/signin" method="post" className="mt-8">
-            <Button type="submit" variant="primary" className="h-12 w-full text-[15px]">
+          <form action="/auth/signin" method="post" className="mt-6">
+            <Button type="submit" variant="primary" className="h-11 w-full">
               <GoogleLogo size={18} weight="bold" aria-hidden />
               {unknownEmail ? "Use another Google account" : "Continue with Google"}
             </Button>
           </form>
-          <form action="/auth/password" method="post" className="mt-7 space-y-4 border-t border-line pt-6">
+          <form action="/auth/password" method="post" className="mt-5 space-y-3.5 border-t border-line pt-5">
             <p className="text-[13px] text-ink-2">Or use the password an organizer gave you:</p>
             <label className="block text-[13px] text-ink-2">
               Email
@@ -52,7 +52,7 @@ export function SignIn({
             <Button type="submit" className="h-10 w-full">Sign in with password</Button>
           </form>
           {samples.length > 0 && (
-            <form action="/auth/signin" method="post" className="mt-7 border-t border-line pt-6">
+            <form action="/auth/signin" method="post" className="mt-5 border-t border-line pt-5">
               <p className="text-[13px] text-ink-2">No keys yet, so try it with a sample account:</p>
               <div className="mt-3 flex gap-2">
                 {samples.map(({ email, label }) => (
