@@ -30,29 +30,18 @@ export function TeamNav({
   };
 
   return (
-    <div className="shrink-0 border-b border-line px-5 py-2.5">
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          popoverTarget="team-menu"
-          className="team-menu-button -ml-2 flex h-9 min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-raised"
-        >
-          <span className="truncate font-medium">{current.teamName}</span>
-          <CaretUpDown size={14} aria-hidden className="shrink-0 text-ink-3" />
-          <span className="sr-only">Choose another team</span>
-        </button>
-        <span className="ml-auto pr-2 text-[13px] whitespace-nowrap text-ink-2 tabular-nums">
-          {scored} of {teams.length} scored{waiting.length > 0 && `, ${waiting.length} to come`}
-        </span>
-        <Button variant="quiet" className="w-9 px-0" aria-label="Previous team" disabled={index <= 0} onClick={() => onOpen(teams[index - 1].teamId)}>
-          <CaretLeft size={16} />
-        </Button>
-        <Button variant="quiet" className="w-9 px-0" aria-label="Next team" disabled={index >= teams.length - 1} onClick={() => onOpen(teams[index + 1].teamId)}>
-          <CaretRight size={16} />
-        </Button>
-      </div>
+    <div className="flex min-w-0 flex-1 items-center gap-x-4 max-lg:order-last max-lg:basis-full max-lg:flex-wrap max-lg:pb-2.5">
+      <button
+        type="button"
+        popoverTarget="team-menu"
+        className="team-menu-button -ml-2 flex h-9 min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-raised max-lg:flex-1"
+      >
+        <span className="truncate font-medium">{current.teamName}</span>
+        <CaretUpDown size={14} aria-hidden className="shrink-0 text-ink-3" />
+        <span className="sr-only">Choose another team</span>
+      </button>
 
-      <div className="mt-1 flex gap-1" role="group" aria-label="Your teams">
+      <div className="flex min-w-24 flex-1 gap-1 max-lg:order-last max-lg:basis-full lg:max-w-90" role="group" aria-label="Your teams">
         {teams.map((team) => (
           <button
             key={team.teamId}
@@ -74,6 +63,18 @@ export function TeamNav({
             )}
           </button>
         ))}
+      </div>
+
+      <span className="text-[13px] whitespace-nowrap text-ink-2 tabular-nums">
+        {scored} of {teams.length} scored{waiting.length > 0 && <span className="max-sm:hidden">, {waiting.length} to come</span>}
+      </span>
+      <div className="-ml-2 flex">
+        <Button variant="quiet" className="w-9 px-0" aria-label="Previous team" disabled={index <= 0} onClick={() => onOpen(teams[index - 1].teamId)}>
+          <CaretLeft size={16} />
+        </Button>
+        <Button variant="quiet" className="w-9 px-0" aria-label="Next team" disabled={index >= teams.length - 1} onClick={() => onOpen(teams[index + 1].teamId)}>
+          <CaretRight size={16} />
+        </Button>
       </div>
 
       <div

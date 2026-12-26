@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CheckCircle, CircleDashed, LockSimple, Plus, X } from "@phosphor-icons/react";
+import { Check, CheckCircle, CircleDashed, LockSimple, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { Confirm, NEW_PERSON, PersonDialog } from "@/components/admin/judges";
 import type { Act } from "@/components/admin/portal";
@@ -52,46 +52,53 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
   }
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-10">
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-8">
       <section aria-labelledby="teams" className="min-w-0">
-        <h1 id="teams" className="text-[22px] leading-tight font-medium">Teams</h1>
-        <p className="mt-1.5 text-pretty text-ink-2">
-          {board.projects.length} of {plural(all.length, "team")} submitted. Teams submit on {DATES.submitting}, judging is on {DATES.judging}.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div>
+            <h1 id="teams" className="text-[22px] leading-tight font-medium">Teams</h1>
+            <p className="mt-1 text-pretty text-ink-2">
+              {board.projects.length} of {all.length} submitted. Submissions {DATES.submitting}, judging {DATES.judging}.
+            </p>
+          </div>
+          {canFill && <Button onClick={() => setDialog("fill")}>Auto-fill to {MIN_JUDGES} judges</Button>}
+        </div>
 
         {all.length === 0 ? (
           <Notice title="No teams yet">Software engineering teams show up here on their own once they pick that track on the main site.</Notice>
         ) : (
           <>
-            <div role="group" aria-label="Show" className="mt-6 grid w-fit grid-cols-2 rounded-md border border-line p-0.5 max-sm:w-full sm:flex">
-              {(Object.keys(FILTERS) as Filter[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={filter === key}
-                  disabled={!all.some(FILTERS[key].match)}
-                  onClick={() => setChosen(key)}
-                  className={cn(
-                    "flex h-8 items-center justify-center gap-2 rounded-sm px-3 text-[13px] whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-out enabled:active:scale-[0.97] disabled:cursor-default disabled:text-ink-3",
-                    filter === key ? "bg-raised text-ink" : "text-ink-2 enabled:hover:text-ink"
-                  )}
-                >
-                  {FILTERS[key].label}
-                  <span className={cn("tabular-nums", key === "short" && short.length > 0 ? "text-alert" : "text-ink-3")}>
-                    {all.filter(FILTERS[key].match).length}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div className="mt-5 flex flex-wrap items-end gap-3">
-              <label className="text-[13px] text-ink-2 max-sm:w-full">
-                Find a team
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <div role="group" aria-label="Show" className="grid grid-cols-2 rounded-md border border-line p-0.5 max-sm:w-full sm:flex">
+                {(Object.keys(FILTERS) as Filter[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={filter === key}
+                    disabled={!all.some(FILTERS[key].match)}
+                    onClick={() => setChosen(key)}
+                    className={cn(
+                      "flex h-8 items-center justify-center gap-2 rounded-sm px-3 text-[13px] whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-out enabled:active:scale-[0.97] disabled:cursor-default disabled:text-ink-3",
+                      filter === key ? "bg-raised text-ink" : "text-ink-2 enabled:hover:text-ink"
+                    )}
+                  >
+                    {FILTERS[key].label}
+                    <span className={cn("tabular-nums", key === "short" && short.length > 0 ? "text-alert" : "text-ink-3")}>
+                      {all.filter(FILTERS[key].match).length}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <label className="relative min-w-44 flex-1">
+                <span className="sr-only">Find a team, project or leader</span>
+                <MagnifyingGlass size={16} aria-hidden className="pointer-events-none absolute top-2.5 left-3 text-ink-3" />
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Find a team"
                   autoComplete="off"
-                  className={cn(fieldClass, "mt-1.5 block w-56 text-sm max-sm:w-full")}
+                  className={cn(fieldClass, "w-full pl-9 text-sm")}
                 />
               </label>
               {filteredJudge && (
@@ -101,25 +108,31 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
                   <span className="sr-only">Show every team</span>
                 </Button>
               )}
-              {canFill && <Button onClick={() => setDialog("fill")} className="sm:ml-auto">Auto-fill to {MIN_JUDGES} judges</Button>}
             </div>
 
             {rows.length === 0 ? (
               <Notice title="No teams match">Try another name, or clear the filters.</Notice>
             ) : (
-              <ul className="@container mt-5 -mx-3 space-y-0.5">
-                {rows.map((row) => (
-                  <Row
-                    key={row.team.teamId}
-                    row={row}
-                    open={row === open}
-                    onToggle={(button) => {
-                      opener.current = button;
-                      setOpenId(row === open ? null : row.team.teamId);
-                    }}
-                  />
-                ))}
-              </ul>
+              <div className="@container mt-3 -mx-3">
+                <div aria-hidden className={cn("hidden gap-x-4 px-3 py-1.5 text-[13px] text-ink-3 @xl:grid", COLUMNS)}>
+                  <span>Team</span>
+                  <span>Submitted</span>
+                  <span>Judges</span>
+                </div>
+                <ul className="divide-y divide-line border-y border-line">
+                  {rows.map((row) => (
+                    <Row
+                      key={row.team.teamId}
+                      row={row}
+                      open={row === open}
+                      onToggle={(button) => {
+                        opener.current = button;
+                        setOpenId(row === open ? null : row.team.teamId);
+                      }}
+                    />
+                  ))}
+                </ul>
+              </div>
             )}
           </>
         )}
@@ -157,37 +170,36 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
   );
 }
 
+const COLUMNS = "@xl:grid-cols-[minmax(0,5fr)_7.25rem_minmax(0,7fr)_5rem]";
+
 function Row({ row: { team, project, judges }, open, onToggle }: { row: TeamRow; open: boolean; onToggle: (button: HTMLButtonElement) => void }) {
+  const Status = project ? CheckCircle : CircleDashed;
   return (
     <li
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 rounded-md px-3 py-3 transition-colors",
-        "@3xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_auto]",
+        "grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-4 gap-y-1 px-3 py-2 text-[13px] transition-colors",
+        COLUMNS,
         open ? "bg-raised" : "hover:bg-panel"
       )}
     >
       <div className="min-w-0">
-        <p className="flex items-center gap-2">
-          {project ? (
-            <CheckCircle size={16} weight="fill" aria-hidden className="shrink-0 text-ink-2" />
-          ) : (
-            <CircleDashed size={16} aria-hidden className="shrink-0 text-ink-3" />
-          )}
-          <span className={cn("truncate", !project && "text-ink-2")}>{team.teamName}</span>
-        </p>
-        <p className={cn("flex gap-3 pl-6 text-[13px]", project ? "text-ink-2" : "text-ink-3")}>
-          <span className="truncate">{project ? project.title : `Not submitted, led by ${team.leaderName}`}</span>
-          {project && (
-            <span className="ml-auto shrink-0 text-ink-3 tabular-nums">
-              <span className="sr-only">Submitted </span>
-              <time dateTime={project.submittedAt} suppressHydrationWarning>{when(project.submittedAt)}</time>
-            </span>
-          )}
-        </p>
+        <p className={cn("truncate text-sm", !project && "text-ink-2")}>{team.teamName}</p>
+        <p className="truncate text-ink-3">{project ? project.title : `Led by ${team.leaderName}`}</p>
       </div>
-      <ul aria-label="Judges" className="col-start-1 flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 pl-6 text-[13px] @3xl:col-start-2 @3xl:pl-0 @3xl:row-start-1">
+      <p className={cn("col-start-1 flex items-center gap-1.5 whitespace-nowrap tabular-nums @xl:col-auto", project ? "text-ink-2" : "text-ink-3")}>
+        <Status size={14} weight={project ? "fill" : "regular"} aria-hidden className="shrink-0" />
+        {project ? (
+          <>
+            <span className="sr-only">Submitted </span>
+            <time dateTime={project.submittedAt} suppressHydrationWarning>{when(project.submittedAt)}</time>
+          </>
+        ) : (
+          "Not submitted"
+        )}
+      </p>
+      <ul aria-label="Judges" className="col-start-1 flex min-w-0 flex-wrap gap-x-3.5 @xl:col-auto">
         {judges.map(({ judge, score }) => (
-          <li key={judge.id} className={cn("flex items-center gap-1.5", score ? "text-ink" : "text-ink-2")}>
+          <li key={judge.id} className={cn("flex items-center gap-1", score ? "text-ink" : "text-ink-2")}>
             {judge.name}
             {score && <Check size={12} weight="bold" aria-label="has scored" className="text-spice" />}
           </li>
@@ -201,10 +213,10 @@ function Row({ row: { team, project, judges }, open, onToggle }: { row: TeamRow;
         aria-expanded={open}
         aria-controls="judge-pane"
         onClick={(e) => onToggle(e.currentTarget)}
-        className="col-start-2 row-span-2 row-start-1 w-34 @3xl:col-start-3 @3xl:row-span-1"
+        className="col-start-2 row-span-2 row-start-1 h-8 px-0 text-[13px] @xl:col-auto @xl:row-auto"
       >
-        {open ? "Done" : judges.length === 0 ? "Allocate judges" : "Change judges"}
-        <span className="sr-only"> for {team.teamName}</span>
+        {open ? "Done" : judges.length === 0 ? "Allocate" : "Change"}
+        <span className="sr-only"> judges for {team.teamName}</span>
       </Button>
     </li>
   );
@@ -214,23 +226,21 @@ const PaneHeader = ({ children }: { children: React.ReactNode }) => (
   <div className="flex shrink-0 items-start justify-between gap-3 py-3.5 pr-3 pl-5">{children}</div>
 );
 const paneList = "min-h-0 overflow-y-auto px-2 pb-2";
-const paneRow = "flex w-full items-start gap-3 rounded-md px-3 py-2 text-left transition-colors";
+const paneRow = "flex min-h-9 w-full items-center gap-3 rounded-md px-3 py-1.5 text-left transition-colors";
 
 /** One block per team, filled once it is scored and faint until it is submitted: the row's length is the judge's load. */
-function LoadLine({ load, note }: { load: JudgeLoad; note?: React.ReactNode }) {
-  return (
-    <span className="min-w-0 flex-1">
-      <span className="flex items-baseline justify-between gap-3">
-        <span className="truncate">{load.judge.name}</span>
-        <span className="shrink-0 text-[13px] text-ink-2 tabular-nums">{plural(load.teams.length, "team")}</span>
-      </span>
-      <span className="mt-1 flex min-h-5 items-center justify-between gap-3 text-[13px] text-ink-3 tabular-nums">
-        <Blocks items={load.teams.map((t) => ({ id: t.teamId, label: t.teamName, done: t.scored, waiting: !t.submitted }))} />
-        <span className="ml-auto shrink-0">{note || (load.teams.length > 0 && `${load.scored} scored`)}</span>
-      </span>
+const LoadLine = ({ load, note }: { load: JudgeLoad; note?: React.ReactNode }) => (
+  <>
+    <span className="min-w-0 flex-1 truncate">{load.judge.name}</span>
+    <span className="max-w-20">
+      <Blocks items={load.teams.map((t) => ({ id: t.teamId, label: t.teamName, done: t.scored, waiting: !t.submitted }))} />
     </span>
-  );
-}
+    <span className="w-15 shrink-0 text-right text-[13px] text-ink-2 tabular-nums">
+      {note ?? plural(load.teams.length, "team")}
+      <span className="sr-only">, {load.scored} scored</span>
+    </span>
+  </>
+);
 
 /** Every judge's load. Choosing one shows only their teams. */
 function Loads({ board, selected, onSelect, onAdd }: { board: Board; selected: string | null; onSelect: (judgeId: string | null) => void; onAdd: () => void }) {
@@ -238,10 +248,13 @@ function Loads({ board, selected, onSelect, onAdd }: { board: Board; selected: s
   return (
     <>
       <PaneHeader>
-        <h2 className="pt-1 text-lg font-medium">Judges</h2>
-        <Button variant="quiet" onClick={onAdd} className="px-2.5">
+        <div className="pt-1">
+          <h2 className="text-lg leading-snug font-medium">Judges</h2>
+          <p className="mt-0.5 text-[13px] text-ink-3">Filled blocks are scored</p>
+        </div>
+        <Button variant="quiet" onClick={onAdd} className="px-2.5" aria-label="Add judge">
           <Plus size={14} aria-hidden />
-          Add judge
+          Add
         </Button>
       </PaneHeader>
       {loads.length === 0 ? (
@@ -314,10 +327,10 @@ function Allocate({ board, row, act, onDone }: { board: Board; row: TeamRow; act
             return (
               <li key={id}>
                 <label className={cn(paneRow, disabled ? "text-ink-3" : "cursor-pointer hover:bg-raised", locked && "text-ink")}>
-                  <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={on} disabled={disabled} onChange={() => void toggle(id, !on)} />
+                  <input type="checkbox" className="size-4 shrink-0" checked={on} disabled={disabled} onChange={() => void toggle(id, !on)} />
                   <LoadLine
                     load={load}
-                    note={locked && <span className="flex items-center gap-1.5"><LockSimple size={13} aria-hidden /> Scored this one</span>}
+                    note={locked ? <span title="Already scored this team, so they stay on it" className="inline-flex items-center gap-1"><LockSimple size={12} aria-hidden /> Scored</span> : undefined}
                   />
                 </label>
               </li>

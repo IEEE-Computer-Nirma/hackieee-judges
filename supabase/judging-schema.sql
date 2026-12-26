@@ -20,7 +20,8 @@ BEGIN
     ('judging_settings', '{id,revision,updated_at}'::text[], '{judges_per_team}'::text[]),
     ('judge_profiles', '{id,name,is_active,created_at}',
       '{theme,group_id,email,is_admin,password_hash,password_set_at,login_tries,login_since}'),
-    ('judge_assignments', '{team_id,judge_id,assigned_at}', '{}'),
+    ('judge_assignments', '{team_id,judge_id,assigned_at}',
+      '{technology,design,business,presentation,inspiration,total,scored_at}'),
     ('judge_scores', '{team_id,judge_id,technology,design,business,presentation,inspiration,total,created_at,updated_at}', '{}'),
     ('judge_groups', '{id,name,theme,created_at}', '{}'),
     ('judge_team_groups', '{team_id,group_id}', '{}')
@@ -110,7 +111,8 @@ ALTER TABLE public.judge_profiles
 DROP INDEX IF EXISTS public.idx_judge_profiles_active_name;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_judge_profiles_email ON public.judge_profiles (email);
 
--- 4. Which judges score a team. An admin picks them, before or after it submits.
+-- 4. Which judges score a team, and their scores: five criteria, 0-5 each, empty until
+--    the judge saves them. An admin picks the judges, before or after the team submits.
 CREATE TABLE IF NOT EXISTS public.judge_assignments (
   team_id UUID NOT NULL REFERENCES public.teams(id) ON DELETE CASCADE,
   judge_id UUID NOT NULL REFERENCES public.judge_profiles(id) ON DELETE CASCADE,
@@ -118,31 +120,46 @@ CREATE TABLE IF NOT EXISTS public.judge_assignments (
   PRIMARY KEY (team_id, judge_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_judge_assignments_judge
-  ON public.judge_assignments (judge_id);
-
--- 5. Scores: five criteria, 0-5 each, one row per judge per team.
-CREATE TABLE IF NOT EXISTS public.judge_scores (
-  team_id UUID NOT NULL,
-  judge_id UUID NOT NULL,
-  technology SMALLINT NOT NULL CHECK (technology BETWEEN 0 AND 5),
-  design SMALLINT NOT NULL CHECK (design BETWEEN 0 AND 5),
-  business SMALLINT NOT NULL CHECK (business BETWEEN 0 AND 5),
-  presentation SMALLINT NOT NULL CHECK (presentation BETWEEN 0 AND 5),
-  inspiration SMALLINT NOT NULL CHECK (inspiration BETWEEN 0 AND 5),
-  total SMALLINT GENERATED ALWAYS AS
+ALTER TABLE public.judge_assignments
+  ADD COLUMN IF NOT EXISTS technology SMALLINT CHECK (technology BETWEEN 0 AND 5),
+  ADD COLUMN IF NOT EXISTS design SMALLINT CHECK (design BETWEEN 0 AND 5),
+  ADD COLUMN IF NOT EXISTS business SMALLINT CHECK (business BETWEEN 0 AND 5),
+  ADD COLUMN IF NOT EXISTS presentation SMALLINT CHECK (presentation BETWEEN 0 AND 5),
+  ADD COLUMN IF NOT EXISTS inspiration SMALLINT CHECK (inspiration BETWEEN 0 AND 5),
+  ADD COLUMN IF NOT EXISTS scored_at TIMESTAMPTZ;
+ALTER TABLE public.judge_assignments
+  ADD COLUMN IF NOT EXISTS total SMALLINT GENERATED ALWAYS AS
     (technology + design + business + presentation + inspiration) STORED,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (team_id, judge_id),
-  FOREIGN KEY (team_id, judge_id)
-    REFERENCES public.judge_assignments (team_id, judge_id) ON DELETE CASCADE
-);
+  DROP CONSTRAINT IF EXISTS judge_assignments_all_or_none,
+  ADD CONSTRAINT judge_assignments_all_or_none
+    CHECK (num_nulls(technology, design, business, presentation, inspiration, scored_at) IN (0, 6));
 
--- 6. Upgrade from earlier versions. Judges and teams were divided by theme, which is
---    gone; who judges what stays. Placeholder judges nobody filled in go too. Scores
---    went from 0 to 10, or from 1 to 5 in one variant: only 0 to 10 scores are halved.
---    Does nothing on a new install or a second run.
+-- 5. Upgrade from earlier versions. Scores had their own table and move into the one above.
+--    They went from 0 to 10 once: only those are halved. Judges and teams were divided by
+--    theme, which is gone; who judges what stays. Placeholder judges nobody filled in go
+--    too. Does nothing on a new install or a second run.
+DO $$
+DECLARE
+  v_points NUMERIC;
+BEGIN
+  IF to_regclass('public.judge_scores') IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT CASE WHEN bool_or(pg_get_constraintdef(oid) LIKE '%<= 10%') THEN 2 ELSE 1 END INTO v_points
+  FROM pg_constraint WHERE conrelid = 'public.judge_scores'::regclass AND contype = 'c';
+
+  INSERT INTO public.judge_assignments
+    (team_id, judge_id, technology, design, business, presentation, inspiration, scored_at)
+  SELECT team_id, judge_id, round(technology / v_points), round(design / v_points), round(business / v_points),
+    round(presentation / v_points), round(inspiration / v_points), updated_at
+  FROM public.judge_scores
+  ON CONFLICT (team_id, judge_id) DO UPDATE SET
+    technology = EXCLUDED.technology, design = EXCLUDED.design, business = EXCLUDED.business,
+    presentation = EXCLUDED.presentation, inspiration = EXCLUDED.inspiration, scored_at = EXCLUDED.scored_at;
+  DROP TABLE public.judge_scores;
+END $$;
+
+DROP INDEX IF EXISTS public.idx_judge_assignments_judge;
 ALTER TABLE public.judging_settings DROP COLUMN IF EXISTS judges_per_team;
 ALTER TABLE public.judge_profiles
   DROP COLUMN IF EXISTS theme,
@@ -153,30 +170,10 @@ DROP TABLE IF EXISTS public.judge_groups;
 DELETE FROM public.judge_profiles j
 WHERE j.email IS NULL
   AND j.name ~* '^(healthcare|sustainability|fintech) judge [1-3]$'
-  AND NOT EXISTS (SELECT 1 FROM public.judge_scores c WHERE c.judge_id = j.id);
+  AND NOT EXISTS (SELECT 1 FROM public.judge_assignments a WHERE a.judge_id = j.id AND a.scored_at IS NOT NULL);
 
-DO $$
-DECLARE
-  v_criterion TEXT;
-  v_limits TEXT := (
-    SELECT string_agg(pg_get_constraintdef(oid), ' ') FROM pg_constraint
-    WHERE conrelid = 'public.judge_scores'::regclass AND contype = 'c'
-  );
-BEGIN
-  IF v_limits LIKE '%<= 10%' OR v_limits LIKE '%>= 1)%' THEN
-    FOREACH v_criterion IN ARRAY ARRAY['technology', 'design', 'business', 'presentation', 'inspiration'] LOOP
-      EXECUTE format('ALTER TABLE public.judge_scores DROP CONSTRAINT %I', 'judge_scores_' || v_criterion || '_check');
-      IF v_limits LIKE '%<= 10%' THEN
-        EXECUTE format('UPDATE public.judge_scores SET %1$I = round(%1$I / 2.0)', v_criterion);
-      END IF;
-      EXECUTE format('ALTER TABLE public.judge_scores ADD CONSTRAINT %I CHECK (%I BETWEEN 0 AND 5)',
-        'judge_scores_' || v_criterion || '_check', v_criterion);
-    END LOOP;
-  END IF;
-END $$;
-
--- 7. Every SWE team, with its submission if there is one. ML teams submit on Kaggle and
---    are not judged here. judging_projects is the part that can be scored.
+-- 6. Every SWE team, with its submission if there is one: submitted_at is empty until then.
+--    ML teams submit on Kaggle and are not judged here.
 CREATE VIEW public.judging_teams
 WITH (security_invoker = true) AS
 SELECT
@@ -200,11 +197,7 @@ LEFT JOIN public.project_submissions ps ON ps.team_id = t.id
 LEFT JOIN public.tracks tr ON tr.id = COALESCE(ps.track_id, t.track_id)
 WHERE lower(COALESCE(ps.track_slug, tr.slug, split_part(t.track_preference, '/', 1))) = 'swe';
 
-CREATE VIEW public.judging_projects
-WITH (security_invoker = true) AS
-SELECT * FROM public.judging_teams WHERE submitted_at IS NOT NULL;
-
--- 8. The whole board as one JSON document: one query fills the cache for everyone.
+-- 7. The whole board as one JSON document: one query fills the cache for everyone.
 CREATE OR REPLACE FUNCTION public.judging_state()
 RETURNS JSONB
 LANGUAGE sql
@@ -253,20 +246,21 @@ AS $$
     ), '[]'::jsonb),
     'scores', COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
-        'teamId', c.team_id, 'judgeId', c.judge_id,
-        'technology', c.technology, 'design', c.design, 'business', c.business,
-        'presentation', c.presentation, 'inspiration', c.inspiration,
-        'total', c.total, 'updatedAt', c.updated_at
-      ) ORDER BY c.updated_at, c.team_id, c.judge_id)
-      FROM judge_scores c
-      WHERE c.team_id IN (SELECT l.team_id FROM listed l WHERE l.submitted_at IS NOT NULL)
+        'teamId', a.team_id, 'judgeId', a.judge_id,
+        'technology', a.technology, 'design', a.design, 'business', a.business,
+        'presentation', a.presentation, 'inspiration', a.inspiration,
+        'total', a.total, 'updatedAt', a.scored_at
+      ) ORDER BY a.scored_at, a.team_id, a.judge_id)
+      FROM judge_assignments a
+      WHERE a.scored_at IS NOT NULL
+        AND a.team_id IN (SELECT l.team_id FROM listed l WHERE l.submitted_at IS NOT NULL)
     ), '[]'::jsonb)
   )
   FROM judging_settings s
   WHERE s.id = 1;
 $$;
 
--- 9. Every change starts here. It also locks the row, so changes run one at a time.
+-- 8. Every change starts here. It also locks the row, so changes run one at a time.
 CREATE OR REPLACE FUNCTION public.judging_bump_revision()
 RETURNS VOID
 LANGUAGE sql
@@ -275,8 +269,8 @@ AS $$
   UPDATE judging_settings SET revision = revision + 1, updated_at = now() WHERE id = 1;
 $$;
 
--- 10. Admin: put one judge on a team or take them off. Four judges at most, and a
---     judge who has scored it stays, so no score is lost.
+-- 9. Admin: put one judge on a team or take them off. Four judges at most, and a
+--    judge who has scored it stays, so no score is lost.
 CREATE OR REPLACE FUNCTION public.judging_allocate(p_team_id UUID, p_judge_id UUID, p_on BOOLEAN)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -290,7 +284,7 @@ BEGIN
   END IF;
 
   IF NOT p_on THEN
-    IF EXISTS (SELECT 1 FROM judge_scores WHERE team_id = p_team_id AND judge_id = p_judge_id) THEN
+    IF EXISTS (SELECT 1 FROM judge_assignments WHERE team_id = p_team_id AND judge_id = p_judge_id AND scored_at IS NOT NULL) THEN
       RAISE EXCEPTION 'ALREADY_SCORED';
     END IF;
     DELETE FROM judge_assignments WHERE team_id = p_team_id AND judge_id = p_judge_id;
@@ -308,7 +302,7 @@ BEGIN
 END;
 $$;
 
--- 11. Admin: bring every submission up to three judges, always picking whoever has the
+-- 10. Admin: bring every submission up to three judges, always picking whoever has the
 --     fewest to score. Only adds. People with the Admin role are skipped. Ties are broken by a
 --     hash, so the same three judges don't end up together on every submission.
 CREATE OR REPLACE FUNCTION public.judging_fill()
@@ -320,7 +314,7 @@ DECLARE
   v_team UUID;
 BEGIN
   PERFORM judging_bump_revision();
-  FOR v_team IN SELECT p.team_id FROM judging_projects p ORDER BY p.submitted_at, p.team_id LOOP
+  FOR v_team IN SELECT t.team_id FROM judging_teams t WHERE t.submitted_at IS NOT NULL ORDER BY t.submitted_at, t.team_id LOOP
     INSERT INTO judge_assignments (team_id, judge_id)
     SELECT v_team, j.id
     FROM judge_profiles j
@@ -328,7 +322,7 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM judge_assignments a WHERE a.team_id = v_team AND a.judge_id = j.id)
     ORDER BY (
       SELECT count(*) FROM judge_assignments a
-      WHERE a.judge_id = j.id AND a.team_id IN (SELECT p.team_id FROM judging_projects p)
+      WHERE a.judge_id = j.id AND a.team_id IN (SELECT t.team_id FROM judging_teams t WHERE t.submitted_at IS NOT NULL)
     ), md5(v_team::text || j.id::text)
     LIMIT greatest(0, 3 - (SELECT count(*) FROM judge_assignments a WHERE a.team_id = v_team));
   END LOOP;
@@ -336,7 +330,7 @@ BEGIN
 END;
 $$;
 
--- 12. A judge saves (or updates) their scores for an assigned team.
+-- 11. A judge saves (or updates) their scores for an assigned team.
 CREATE OR REPLACE FUNCTION public.judging_submit_score(
   p_judge_id UUID,
   p_team_id UUID,
@@ -356,32 +350,23 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM judge_profiles WHERE id = p_judge_id AND is_active) THEN
     RAISE EXCEPTION 'JUDGE_NOT_ACTIVE';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM judge_assignments WHERE team_id = p_team_id AND judge_id = p_judge_id
-  ) THEN
-    RAISE EXCEPTION 'NOT_ASSIGNED';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM judging_projects WHERE team_id = p_team_id) THEN
+  IF NOT EXISTS (SELECT 1 FROM judging_teams WHERE team_id = p_team_id AND submitted_at IS NOT NULL) THEN
     RAISE EXCEPTION 'TEAM_NOT_FOUND';
   END IF;
 
-  INSERT INTO judge_scores AS c
-    (team_id, judge_id, technology, design, business, presentation, inspiration)
-  VALUES
-    (p_team_id, p_judge_id, p_technology, p_design, p_business, p_presentation, p_inspiration)
-  ON CONFLICT (team_id, judge_id) DO UPDATE SET
-    technology = EXCLUDED.technology,
-    design = EXCLUDED.design,
-    business = EXCLUDED.business,
-    presentation = EXCLUDED.presentation,
-    inspiration = EXCLUDED.inspiration,
-    updated_at = now();
+  UPDATE judge_assignments SET
+    technology = p_technology, design = p_design, business = p_business,
+    presentation = p_presentation, inspiration = p_inspiration, scored_at = now()
+  WHERE team_id = p_team_id AND judge_id = p_judge_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'NOT_ASSIGNED';
+  END IF;
 
   RETURN judging_state();
 END;
 $$;
 
--- 13. Admin: add a person (p_judge_id NULL) or edit one. A NULL hash keeps the password.
+-- 12. Admin: add a person (p_judge_id NULL) or edit one. A NULL hash keeps the password.
 CREATE OR REPLACE FUNCTION public.judging_save_person(
   p_judge_id UUID, p_name TEXT, p_email TEXT, p_is_admin BOOLEAN, p_password_hash TEXT
 )
@@ -417,7 +402,7 @@ BEGIN
 END;
 $$;
 
--- 14. Admin: remove or bring back a person. Their unscored submissions are taken away.
+-- 13. Admin: remove or bring back a person. Their unscored submissions are taken away.
 --     Someone with scores is only hidden, so no score is lost.
 CREATE OR REPLACE FUNCTION public.judging_set_judge_active(p_judge_id UUID, p_active BOOLEAN)
 RETURNS JSONB
@@ -433,20 +418,20 @@ BEGIN
 
   IF p_active THEN
     UPDATE judge_profiles SET is_active = true WHERE id = p_judge_id;
-  ELSIF EXISTS (SELECT 1 FROM judge_scores WHERE judge_id = p_judge_id) THEN
-    UPDATE judge_profiles SET is_active = false, is_admin = false WHERE id = p_judge_id;
-    DELETE FROM judge_assignments a
-    WHERE a.judge_id = p_judge_id
-      AND NOT EXISTS (SELECT 1 FROM judge_scores c WHERE c.team_id = a.team_id AND c.judge_id = a.judge_id);
   ELSE
-    DELETE FROM judge_profiles WHERE id = p_judge_id;
+    DELETE FROM judge_assignments WHERE judge_id = p_judge_id AND scored_at IS NULL;
+    IF EXISTS (SELECT 1 FROM judge_assignments WHERE judge_id = p_judge_id) THEN
+      UPDATE judge_profiles SET is_active = false, is_admin = false WHERE id = p_judge_id;
+    ELSE
+      DELETE FROM judge_profiles WHERE id = p_judge_id;
+    END IF;
   END IF;
 
   RETURN judging_state();
 END;
 $$;
 
--- 15. One project's full submission, loaded only when a judge opens it.
+-- 14. One project's full submission, loaded only when a judge opens it.
 CREATE OR REPLACE FUNCTION public.judging_project(p_team_id UUID)
 RETURNS JSONB
 LANGUAGE sql
@@ -461,11 +446,11 @@ AS $$
     'techStack', p.tech_stack, 'githubUrl', p.github_url, 'youtubeUrl', p.youtube_url,
     'liveDemoUrl', p.live_demo_url, 'submittedAt', p.submitted_at, 'updatedAt', p.updated_at
   )
-  FROM judging_projects p
-  WHERE p.team_id = p_team_id;
+  FROM judging_teams p
+  WHERE p.team_id = p_team_id AND p.submitted_at IS NOT NULL;
 $$;
 
--- 16. Password sign-in: the hash to compare with, or NULL for an unknown email. Counts the
+-- 15. Password sign-in: the hash to compare with, or NULL for an unknown email. Counts the
 --     tries, and holds the hash back after ten in ten minutes, so nobody can keep guessing.
 CREATE OR REPLACE FUNCTION public.judging_password(p_email TEXT)
 RETURNS JSONB
@@ -483,18 +468,17 @@ AS $$
   );
 $$;
 
--- 17. Lock everything down: only the portal's server (service role) gets in.
+-- 16. Lock everything down: only the portal's server (service role) gets in.
 ALTER TABLE public.judging_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.judge_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.judge_assignments ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.judge_scores ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE
   v_name TEXT;
 BEGIN
   FOREACH v_name IN ARRAY ARRAY[
-    'judging_settings', 'judge_profiles', 'judge_assignments', 'judge_scores', 'judging_teams', 'judging_projects'
+    'judging_settings', 'judge_profiles', 'judge_assignments', 'judging_teams'
   ] LOOP
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', v_name);
     EXECUTE format('GRANT ALL ON public.%I TO service_role', v_name);

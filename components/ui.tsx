@@ -102,7 +102,7 @@ export const points = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixe
 
 /** Text fields and native selects share one look. */
 export const fieldClass =
-  "h-9 rounded-md border border-line bg-ground px-3 text-ink transition-colors hover:border-control disabled:text-ink-3 disabled:hover:border-line";
+  "h-9 rounded-md border border-control bg-ground px-3 text-ink transition-colors placeholder:text-ink-3 hover:border-ink-3 disabled:border-line disabled:text-ink-3";
 
 export const Alert = ({ children, className }: { children: React.ReactNode; className?: string }) => (
   <p role="alert" className={cn("rounded-md bg-alert-dim px-4 py-3 text-alert", className)}>{children}</p>

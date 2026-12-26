@@ -20,10 +20,13 @@ export async function createDb() {
     async reset() {
       count = 0;
       await pg.exec(`RESET ROLE;
-        TRUNCATE teams, project_submissions, admin_users, judge_profiles, judge_assignments, judge_scores;
+        TRUNCATE teams, project_submissions, admin_users, judge_profiles, judge_assignments;
         UPDATE judging_settings SET revision = 1;`);
     },
     async call(fn: string, ...args: unknown[]): Promise<Board> {
+      // This Postgres only counts whole milliseconds. Two calls in the same one would have no order.
+      const now = Date.now();
+      while (Date.now() === now);
       const slots = args.map((_, i) => `$${i + 1}`).join(", ");
       const { rows } = await pg.query<{ result: Board }>(`SELECT public.${fn}(${slots}) AS result`, args);
       return rows[0].result;

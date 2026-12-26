@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { authClient, DEMO_COOKIE, PASSWORD_COOKIE } from "@/lib/auth";
 import { isDemo } from "@/lib/db";
+import { AppError } from "@/lib/errors";
 
 /** Starts Google sign-in with the same Supabase project as the main site. */
 export async function POST(request: NextRequest) {
@@ -26,6 +27,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.redirect(data.url, 303);
   } catch (error) {
     console.error("[auth] Could not start sign-in:", error);
-    return NextResponse.redirect(`${origin}/?signin=failed`, 303);
+    return NextResponse.redirect(`${origin}/?signin=${error instanceof AppError ? "setup" : "failed"}`, 303);
   }
 }

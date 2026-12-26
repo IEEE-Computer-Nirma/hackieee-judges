@@ -18,14 +18,14 @@ export function Scores({ board, fresh }: { board: Board; fresh: ReadonlySet<stri
   return (
     <>
       <h1 className="text-[22px] leading-tight font-medium">Live scores</h1>
-      <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1 text-ink-2 tabular-nums">
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1 text-ink-2 tabular-nums">
         <p className="flex items-baseline gap-2">
-          <RollingNumber value={board.scores.length} className="text-[48px] font-medium tracking-[-0.02em] text-ink" />
+          <RollingNumber value={board.scores.length} className="text-[36px] font-medium tracking-[-0.02em] text-ink" />
           of {plural(expected, "score")} in
         </p>
         <p>{rows.length} of {plural(board.projects.length, "submission")} judged</p>
       </div>
-      <div aria-hidden className="mt-4 h-1 overflow-hidden rounded-full bg-raised">
+      <div aria-hidden className="mt-3 h-1 overflow-hidden rounded-full bg-raised">
         <div className="h-full origin-left rounded-full bg-spice transition-transform duration-700 ease-out" style={{ transform: `scaleX(${share})` }} />
       </div>
 
@@ -54,7 +54,7 @@ function Results({ rows, fresh }: { rows: ResultRow[]; fresh: ReadonlySet<string
           <col className="w-28" />
         </colgroup>
         <thead className="text-[13px] text-ink-3">
-          <tr className="border-b border-line *:pt-6 *:pb-2.5 *:font-normal">
+          <tr className="border-b border-line *:pt-4 *:pb-2 *:font-normal">
             <th scope="col"><span className="sr-only">Place</span></th>
             <th scope="col">Team</th>
             {CRITERIA.map(({ key, label }) => <th key={key} scope="col" className="text-right">{label}</th>)}
@@ -82,7 +82,7 @@ function ResultRows({ row, isFresh, open, onToggle }: { row: ResultRow; isFresh:
   const { project, rank, average, judges, scored } = row;
   return (
     <Fragment>
-      <motion.tr layout="position" onClick={onToggle} className={cn("group relative cursor-pointer *:py-3 hover:bg-panel", open && "bg-panel")}>
+      <motion.tr layout="position" onClick={onToggle} className={cn("group relative cursor-pointer *:py-2 hover:bg-panel", open && "bg-panel")}>
         <td className={cn("relative pl-3 tabular-nums", rank === 1 ? "text-ink" : "text-ink-3")}>
           {isFresh && <Flash />}
           <span className="relative">{rank}</span>

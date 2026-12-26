@@ -7,7 +7,7 @@ Teams submit on the main site on 2 and 3 January 2027 (IST). Judging is on 4 Jan
 | Page | Who | What |
 | --- | --- | --- |
 | `/` | Everyone | Sign in with Google or a password. Judges go on to their teams, organizers to the admin portal. |
-| `/judge/<id>` | That judge | Submission and scores on the left; GitHub, website and video on the right. Admins can look at any judge's panel, but not score for them. |
+| `/judge/<id>` | That judge | Submission and scores on the left; video, website and GitHub on the right. Admins can look at any judge's panel, but not score for them. |
 | `/admin` | Admins | Every software engineering team, whether it has submitted, and its judges, next to every judge's load. Live scores. Judges and their roles. |
 
 ## Try it locally
@@ -27,7 +27,7 @@ In Supabase, open the main site's project, then SQL Editor > New query. Paste al
 
 It only adds `judging_*` and `judge_*` objects. It reads the main site's tables and never changes them. It is safe to run again, and it upgrades a database that has an earlier version of the portal: groups and themes are removed, while judges, their teams and their scores stay (0 to 10 scores are halved).
 
-Run it again whenever this file changes, together with the matching deploy. If the sign-in page says the database needs an update, this is what's missing.
+Run it again whenever this file changes, together with the matching deploy. If the sign-in page says the database needs an update or the portal isn't set up yet, this or a missing key is why.
 
 ### 2. Keys
 
@@ -81,7 +81,7 @@ Roles set here count only for this portal. They never give anyone access to the 
 ## Teams and judges
 
 - **Teams** lists every software engineering team, with the time it submitted or "Not submitted". Only admins see this list. Machine learning teams submit on Kaggle and aren't judged here, and a team appears once it has picked its track.
-- Press **Allocate judges** or **Change judges** next to a team. You can do this before it submits. The right side then lists every judge with their load, and each tick is saved straight away. 3 or 4 judges per team, 4 at most.
+- Press **Allocate** or **Change** next to a team. You can do this before it submits. The right side then lists every judge with their load, and each tick is saved straight away. 3 or 4 judges per team, 4 at most.
 - **Auto-fill** brings every submission up to 3 judges, always picking whoever has the fewest teams. It only adds, and skips people with the Admin role.
 - New submissions have no judges until you allocate them. A red dot next to Teams shows that some are waiting.
 - Pressing a judge on the right shows only their teams.

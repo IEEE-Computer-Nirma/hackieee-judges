@@ -21,13 +21,13 @@ const Loading = () => (
 const RepoView = dynamic(() => import("@/components/judge/repo-view"), { loading: Loading });
 
 const TABS = [
-  { key: "repo", label: "GitHub", icon: GithubLogo },
-  { key: "site", label: "Website", icon: Globe },
   { key: "video", label: "Video", icon: YoutubeLogo },
+  { key: "site", label: "Website", icon: Globe },
+  { key: "repo", label: "GitHub", icon: GithubLogo },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
-/** The right pane: the team's repository, website and video, one at a time. */
+/** The right pane: the team's video, website and repository, one at a time. */
 export function Viewer({
   project,
   expanded,
@@ -37,9 +37,9 @@ export function Viewer({
   expanded: boolean;
   onExpand: (expanded: boolean) => void;
 }) {
-  const [tab, setTab] = useState<Tab>("repo");
+  const [tab, setTab] = useState<Tab>("video");
   // A tab stays loaded once opened: the video keeps its place, the repository its open file.
-  const [visited, setVisited] = useState<Tab[]>(["repo"]);
+  const [visited, setVisited] = useState<Tab[]>(["video"]);
   const buttons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
   const links: Record<Tab, string | null> = {
@@ -67,7 +67,7 @@ export function Viewer({
 
   return (
     <section aria-label="Project links" className="flex min-h-[70dvh] min-w-0 flex-col max-lg:border-t max-lg:border-line lg:min-h-0">
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-line pr-4 pl-3">
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-line pr-4 pl-1.5">
         <div role="tablist" aria-label="Project links" onKeyDown={onKeyDown} className="flex h-full">
           {TABS.map(({ key, label, icon: Icon }) => {
             const missing = Boolean(project) && !links[key];
