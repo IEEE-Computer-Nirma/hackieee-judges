@@ -52,7 +52,7 @@ describe("setup", () => {
          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v') AND c.relname ~ '^(judge|judging)_'`,
         [role]
       );
-      expect(rows[0]).toEqual({ readable: false, callable: false, tables: 6 });
+      expect(rows[0]).toEqual({ readable: false, callable: false, tables: 4 });
     }
     const { rows } = await db.pg.query<{ open: number }>(
       `SELECT count(*)::int AS open FROM pg_class
@@ -111,7 +111,8 @@ describe("upgrade from earlier versions", () => {
   it.each([
     { limits: "0 AND 10", given: [10, 7, 4, 0, 1], kept: [5, 4, 2, 0, 1] },
     { limits: "1 AND 5", given: [5, 4, 2, 1, 1], kept: [5, 4, 2, 1, 1] },
-  ])("drops themes, keeps who judges what, and brings scores of $limits to 0 to 5, once", async ({ limits, given, kept }) => {
+    { limits: "0 AND 5", given: [5, 4, 2, 0, 1], kept: [5, 4, 2, 0, 1] },
+  ])("drops themes, keeps who judges what, and moves scores of $limits in as 0 to 5, once", async ({ limits, given, kept }) => {
     const pg = await PGlite.create();
     await pg.exec(readFileSync("dev/main-site-tables.sql", "utf8"));
     const range = (c: string) => `${c} SMALLINT NOT NULL CHECK (${c} BETWEEN ${limits})`;
@@ -147,8 +148,9 @@ describe("upgrade from earlier versions", () => {
     expect(board.judges.map((j) => j.name).sort()).toEqual([1, 2, 3, 4, 5].map((n) => `Judge ${n}`));
     const { technology, design, business, presentation, inspiration } = board.scores[0];
     expect([technology, design, business, presentation, inspiration]).toEqual(kept);
-    await pg.exec("UPDATE judge_scores SET design = 0");
-    await expect(pg.exec("UPDATE judge_scores SET design = 6")).rejects.toThrow("judge_scores_design_check");
+    expect((await pg.query("SELECT to_regclass('judge_scores') AS old")).rows).toEqual([{ old: null }]);
+    await expect(pg.exec("UPDATE judge_assignments SET design = 6")).rejects.toThrow("judge_assignments_design_check");
+    await expect(pg.exec("UPDATE judge_assignments SET design = NULL")).rejects.toThrow("judge_assignments_all_or_none");
     expect(judgesOf(board, board.projects[0].teamId)).toEqual([board.scores[0].judgeId]);
   });
 
