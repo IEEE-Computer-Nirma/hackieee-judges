@@ -1,40 +1,33 @@
 "use client";
 
 import { Eye, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
-import { motion } from "motion/react";
 import Link from "next/link";
 import { useState } from "react";
 import type { Act } from "@/components/admin/portal";
 import { Dialog } from "@/components/dialog";
-import { Alert, Blocks, Button, buttonClass, fieldClass, plural } from "@/components/ui";
+import { Alert, Button, buttonClass, fieldClass, plural } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { MAX_JUDGES, MIN_JUDGES, THEME_LABELS, THEMES, type Board, type Group, type Person, type Theme } from "@/lib/types";
-import { buildGroups, buildLoads, type GroupLoad, type JudgeLoad } from "@/lib/views";
+import type { Board, Person } from "@/lib/types";
+import { buildLoads, type JudgeLoad } from "@/lib/views";
 
 interface PersonFields {
   id: string | null;
   name: string;
   email: string;
-  groupId: string | null;
   isAdmin: boolean;
 }
 
-type Open =
-  | { kind: "person"; person: PersonFields }
-  | { kind: "group"; group: Group | null }
-  | { kind: "removePerson"; load: JudgeLoad }
-  | { kind: "deleteGroup"; group: Group }
-  | null;
+type Open = { kind: "person"; person: PersonFields } | { kind: "remove"; load: JudgeLoad } | null;
 
-const newPerson = (groupId: string | null): PersonFields => ({ id: null, name: "", email: "", groupId, isAdmin: false });
+export const NEW_PERSON: PersonFields = { id: null, name: "", email: "", isAdmin: false };
 
-/** Groups, the people in them, and who may open which portal. */
+/** Who can sign in, and which portal they open. */
 export function Judges({ board, act, me }: { board: Board; act: Act; me: Person }) {
   const [open, setOpen] = useState<Open>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loads = buildLoads(board);
-  const loose = loads.filter((l) => l.judge.isActive && !l.judge.groupId);
+  const active = loads.filter((l) => l.judge.isActive);
   const removed = loads.filter((l) => !l.judge.isActive);
   const close = () => setOpen(null);
   const run: Act = async (action) => {
@@ -42,7 +35,6 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
     setError(failure);
     return failure;
   };
-  const row = (load: JudgeLoad) => <PersonRow key={load.judge.id} load={load} board={board} act={run} me={me} onOpen={setOpen} />;
 
   return (
     <>
@@ -50,32 +42,23 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
         <div>
           <h1 className="text-[22px] leading-tight font-medium">Judges</h1>
           <p className="mt-1.5 text-pretty text-ink-2">
-            Everyone in a group scores all of its teams. They sign in with the Google email you add here.
+            They sign in with the email you add here, using Google or a password you set. They see only the teams you allocate to them.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button onClick={() => setOpen({ kind: "group", group: null })}>Add group</Button>
-          <Button variant="primary" onClick={() => setOpen({ kind: "person", person: newPerson(null) })}>
-            <Plus size={14} weight="bold" aria-hidden />
-            Add person
-          </Button>
-        </div>
+        <Button variant="primary" onClick={() => setOpen({ kind: "person", person: NEW_PERSON })}>
+          <Plus size={14} weight="bold" aria-hidden />
+          Add judge
+        </Button>
       </div>
       {error && <Alert className="mt-6">{error}</Alert>}
 
       <div className="mt-9 space-y-11">
-        {buildGroups(board).map((load) => (
-          <section key={load.group.id} aria-label={load.group.name}>
-            <GroupHeader load={load} onOpen={setOpen} />
-            {load.judges.length === 0 ? <p className="py-4 text-ink-2">Nobody yet. Add 3 or 4 judges, and they get this group&apos;s teams.</p> : <ul>{load.judges.map(row)}</ul>}
-          </section>
-        ))}
-
-        {loose.length > 0 && (
-          <section aria-labelledby="loose">
-            <h2 id="loose" className="border-b border-line pb-3 text-lg font-medium">Not in a group</h2>
-            <ul>{loose.map(row)}</ul>
-          </section>
+        {active.length === 0 ? (
+          <p className="border-t border-line pt-4 text-ink-2">Nobody yet. Add the first judge with their name and email.</p>
+        ) : (
+          <ul className="divide-y divide-line border-y border-line">
+            {active.map((load) => <PersonRow key={load.judge.id} load={load} act={run} me={me} onOpen={setOpen} />)}
+          </ul>
         )}
 
         <section aria-labelledby="organizers">
@@ -115,20 +98,9 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
       </div>
 
       {open?.kind === "person" && (
-        <PersonDialog board={board} act={act} person={open.person} title={open.person.id ? `Edit ${open.person.name}` : "Add a person"} onClose={close} />
+        <PersonDialog act={act} person={open.person} title={open.person.id ? `Edit ${open.person.name}` : "Add a judge"} onClose={close} />
       )}
-      {open?.kind === "group" && <GroupDialog group={open.group} act={act} onClose={close} />}
-      {open?.kind === "deleteGroup" && (
-        <Confirm
-          title={`Delete the ${open.group.name} group?`}
-          action="Delete group"
-          onConfirm={() => act({ type: "deleteGroup", groupId: open.group.id })}
-          onClose={close}
-        >
-          Its judges stay in the list, without a group.
-        </Confirm>
-      )}
-      {open?.kind === "removePerson" && (
+      {open?.kind === "remove" && (
         <Confirm
           title={`Remove ${open.load.judge.name}?`}
           action="Remove person"
@@ -145,84 +117,44 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
   );
 }
 
-function GroupHeader({ load: { group, judges, teams }, onOpen }: { load: GroupLoad; onOpen: (open: Open) => void }) {
-  const count = judges.length;
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line pb-2">
-      <h2 className="text-lg font-medium">{group.name}</h2>
-      <p className="text-[13px] text-ink-2 tabular-nums">
-        {plural(teams.length, "team")}, <span className={cn(count < MIN_JUDGES && "text-alert")}>{plural(count, "judge")}</span>
-        <span className="text-ink-3">{group.theme ? `, takes ${THEME_LABELS[group.theme]}` : ", takes any theme"}</span>
-      </p>
-      <div className="-mr-2.5 ml-auto flex">
-        {count < MAX_JUDGES && (
-          <Button variant="quiet" className="px-2.5" aria-label={`Add a judge to ${group.name}`} onClick={() => onOpen({ kind: "person", person: newPerson(group.id) })}>
-            <Plus size={14} aria-hidden />
-            Add judge
-          </Button>
-        )}
-        <IconButton label={`Edit the ${group.name} group`} onClick={() => onOpen({ kind: "group", group })}><PencilSimple size={16} /></IconButton>
-        <IconButton
-          label={teams.length > 0 ? "Give its teams to another group before deleting it" : `Delete the ${group.name} group`}
-          disabled={teams.length > 0}
-          onClick={() => onOpen({ kind: "deleteGroup", group })}
-        >
-          <Trash size={16} />
-        </IconButton>
-      </div>
-    </div>
-  );
-}
-
 const IconButton = ({ label, ...props }: { label: string } & React.ComponentProps<"button">) => (
   <Button variant="quiet" className="w-9 px-0" aria-label={label} title={label} {...props} />
 );
 
-/** Group and role change right in the row. Moving someone slides the row to its new group. */
-function PersonRow({ load, board, act, me, onOpen }: { load: JudgeLoad; board: Board; act: Act; me: Person; onOpen: (open: Open) => void }) {
-  const { judge, teams, scored } = load;
+function PersonRow({ load, act, me, onOpen }: { load: JudgeLoad; act: Act; me: Person; onOpen: (open: Open) => void }) {
+  const { judge } = load;
   const [busy, setBusy] = useState(false);
-  const person: PersonFields = { id: judge.id, name: judge.name, email: judge.email ?? "", groupId: judge.groupId, isAdmin: judge.isAdmin };
+  const person: PersonFields = { id: judge.id, name: judge.name, email: judge.email ?? "", isAdmin: judge.isAdmin };
 
-  async function change(fields: Partial<PersonFields>) {
+  async function setRole(isAdmin: boolean) {
     setBusy(true);
-    const { id, ...rest } = { ...person, ...fields };
-    await act({ type: "savePerson", judgeId: id, ...rest });
+    await act({ type: "savePerson", judgeId: judge.id, name: person.name, email: person.email, isAdmin, password: "" });
     setBusy(false);
   }
 
   return (
-    <motion.li
-      layout="position"
-      layoutId={`person-${judge.id}`}
-      className="grid grid-cols-2 items-center gap-x-6 gap-y-1.5 py-2.5 max-lg:gap-x-2 max-lg:border-b max-lg:border-line max-lg:py-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_11rem_7rem_auto]"
-    >
-      <div className="min-w-0 max-lg:col-span-2">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_7rem_auto]">
+      <div className="min-w-0 max-sm:col-span-2">
         <p className="truncate">
           {judge.name}
           {judge.email === me.email && <span className="text-ink-3"> (you)</span>}
         </p>
         {judge.email ? (
-          <p className="truncate text-[13px] text-ink-3">{judge.email}</p>
+          <p className="truncate text-[13px] text-ink-3">
+            {judge.email}, {judge.passwordSetAt ? "Google or password" : "Google only"}
+          </p>
         ) : (
           <button type="button" className="text-[13px] text-alert underline-offset-4 hover:underline" onClick={() => onOpen({ kind: "person", person })}>
             Add an email so they can sign in
           </button>
         )}
       </div>
-      <div className="flex items-center gap-3">
-        <Blocks items={teams.map((t) => ({ id: t.teamId, label: t.teamName, done: t.scored }))} />
-        <span className="text-[13px] whitespace-nowrap text-ink-2 tabular-nums">
-          {teams.length === 0 ? "No teams" : `${scored} of ${teams.length} scored`}
-        </span>
-      </div>
-      <GroupSelect board={board} personId={judge.id} aria-label={`Group of ${judge.name}`} value={judge.groupId ?? ""} disabled={busy} onChange={(e) => void change({ groupId: e.target.value || null })} className="w-full px-2 max-lg:order-1" />
       <select
         aria-label={`Role of ${judge.name}`}
         value={judge.isAdmin ? "admin" : "judge"}
         disabled={busy}
-        onChange={(e) => void change({ isAdmin: e.target.value === "admin" })}
-        className={cn(fieldClass, "w-full px-2 max-lg:order-1")}
+        onChange={(e) => void setRole(e.target.value === "admin")}
+        className={cn(fieldClass, "w-28 px-2")}
       >
         <option value="judge">Judge</option>
         <option value="admin">Admin</option>
@@ -232,27 +164,9 @@ function PersonRow({ load, board, act, me, onOpen }: { load: JudgeLoad; board: B
           <Eye size={16} />
         </Link>
         <IconButton label={`Edit ${judge.name}`} onClick={() => onOpen({ kind: "person", person })}><PencilSimple size={16} /></IconButton>
-        <IconButton label={`Remove ${judge.name}`} onClick={() => onOpen({ kind: "removePerson", load })}><Trash size={16} /></IconButton>
+        <IconButton label={`Remove ${judge.name}`} onClick={() => onOpen({ kind: "remove", load })}><Trash size={16} /></IconButton>
       </div>
-    </motion.li>
-  );
-}
-
-/** Every group with its size. Full ones can't be picked, except by someone already in it. */
-function GroupSelect({ board, personId, className, ...props }: { board: Board; personId: string | null } & React.ComponentProps<"select">) {
-  return (
-    <select className={cn(fieldClass, className)} {...props}>
-      <option value="">No group</option>
-      {board.groups.map((g) => {
-        const members = board.judges.filter((j) => j.isActive && j.groupId === g.id);
-        const full = members.length >= MAX_JUDGES && !members.some((j) => j.id === personId);
-        return (
-          <option key={g.id} value={g.id} disabled={full}>
-            {g.name}{full ? " (full)" : ""}
-          </option>
-        );
-      })}
-    </select>
+    </li>
   );
 }
 
@@ -307,11 +221,11 @@ const Field = ({ label, help, children }: { label: string; help?: string; childr
   </div>
 );
 
-export function PersonDialog({ board, act, person, title, onClose }: { board: Board; act: Act; person: PersonFields; title: string; onClose: () => void }) {
+export function PersonDialog({ act, person, title, onClose }: { act: Act; person: PersonFields; title: string; onClose: () => void }) {
   return (
     <FormDialog
       title={title}
-      submit={person.id ? "Save changes" : "Add person"}
+      submit={person.id ? "Save changes" : "Add judge"}
       onClose={onClose}
       onSubmit={(form) =>
         act({
@@ -319,21 +233,25 @@ export function PersonDialog({ board, act, person, title, onClose }: { board: Bo
           judgeId: person.id,
           name: String(form.get("name")),
           email: String(form.get("email")).trim(),
-          groupId: String(form.get("group")) || null,
           isAdmin: form.get("role") === "admin",
+          password: String(form.get("password")),
         })
       }
     >
       <Field label="Name">
         <input name="name" defaultValue={person.name} required minLength={2} maxLength={80} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
       </Field>
-      <Field label="Google email" help="They sign in with this account. You can add it later.">
+      <Field label="Email" help="Use their Google email, so both ways of signing in work.">
         <input name="email" type="email" defaultValue={person.email} data-focus={(person.name && !person.email) || undefined} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
       </Field>
-      <Field label="Group" help="They score every team in the group.">
-        <GroupSelect board={board} personId={person.id} name="group" defaultValue={person.groupId ?? ""} className="h-10 w-full" />
+      <Field
+        label={person.id ? "New password" : "Password"}
+        help={`At least 8 characters. Send it to them yourself: it can't be shown again. ${person.id ? "Leave it empty to change nothing." : "Without one, they use Google."}`}
+      >
+        {/* Plain text, so the admin can read what they are about to pass on. */}
+        <input name="password" minLength={8} maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} className={cn(fieldClass, "h-10 w-full font-mono text-[13px]")} />
       </Field>
-      <Field label="Role" help="Admins can open this portal. They also judge when they are in a group.">
+      <Field label="Role" help="Admins can also open this admin portal.">
         <select name="role" defaultValue={person.isAdmin ? "admin" : "judge"} className={cn(fieldClass, "h-10 w-full")}>
           <option value="judge">Judge</option>
           <option value="admin">Admin</option>
@@ -343,35 +261,7 @@ export function PersonDialog({ board, act, person, title, onClose }: { board: Bo
   );
 }
 
-function GroupDialog({ group, act, onClose }: { group: Group | null; act: Act; onClose: () => void }) {
-  return (
-    <FormDialog
-      title={group ? `Edit ${group.name}` : "Add a group"}
-      submit={group ? "Save changes" : "Add group"}
-      onClose={onClose}
-      onSubmit={(form) =>
-        act({
-          type: "saveGroup",
-          groupId: group?.id ?? null,
-          name: String(form.get("name")),
-          theme: (String(form.get("theme")) || null) as Theme | null,
-        })
-      }
-    >
-      <Field label="Name">
-        <input name="name" defaultValue={group?.name} required minLength={2} maxLength={60} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
-      </Field>
-      <Field label="New teams it takes" help="Teams that already have a group stay where they are.">
-        <select name="theme" defaultValue={group?.theme ?? ""} className={cn(fieldClass, "h-10 w-full")}>
-          {THEMES.map((t) => <option key={t} value={t}>{THEME_LABELS[t]}</option>)}
-          <option value="">Any theme without its own group</option>
-        </select>
-      </Field>
-    </FormDialog>
-  );
-}
-
-function Confirm({
+export function Confirm({
   title,
   action,
   onConfirm,

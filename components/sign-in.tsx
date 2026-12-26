@@ -1,6 +1,7 @@
 import { GoogleLogo } from "@phosphor-icons/react/dist/ssr";
 import Image from "next/image";
-import { Alert, Button, Wordmark } from "@/components/ui";
+import { Alert, Button, fieldClass, Wordmark } from "@/components/ui";
+import { cn } from "@/lib/cn";
 
 /** The first screen for judges and organizers alike. What opens next depends on the account. */
 export function SignIn({
@@ -9,7 +10,7 @@ export function SignIn({
   samples,
 }: {
   problem: string | null;
-  /** Signed in with Google, but on neither list. */
+  /** Signed in, but on neither list. */
   unknownEmail: string | null;
   samples: { email: string; label: string }[];
 }) {
@@ -17,7 +18,7 @@ export function SignIn({
     <div className="grid min-h-(--screen) max-lg:grid-rows-[minmax(200px,34dvh)_1fr] lg:grid-cols-[minmax(440px,5fr)_7fr]">
       <main className="flex flex-col px-6 py-10 sm:px-10 lg:order-first lg:px-16 lg:py-12">
         <Wordmark className="h-[13px] self-start max-lg:hidden" />
-        <div className="my-auto w-full max-w-sm animate-rise">
+        <div className="my-auto w-full max-w-sm animate-rise lg:py-10">
           <h1 className="text-[32px] leading-[1.15] font-medium tracking-[-0.015em] text-balance">
             {unknownEmail ? "This account isn't on the list" : "Sign in to the judges portal"}
           </h1>
@@ -28,7 +29,7 @@ export function SignIn({
                 another account.
               </>
             ) : (
-              "Use the Google account the organizers added for you. Judges go to their teams, organizers to the admin portal."
+              "Use the email the organizers added for you. Judges go to their teams, organizers to the admin portal."
             )}
           </p>
           {problem && <Alert className="mt-6">{problem}</Alert>}
@@ -38,8 +39,20 @@ export function SignIn({
               {unknownEmail ? "Use another Google account" : "Continue with Google"}
             </Button>
           </form>
+          <form action="/auth/password" method="post" className="mt-7 space-y-4 border-t border-line pt-6">
+            <p className="text-[13px] text-ink-2">Or use the password an organizer gave you:</p>
+            <label className="block text-[13px] text-ink-2">
+              Email
+              <input name="email" type="email" required autoComplete="username" className={cn(fieldClass, "mt-1.5 block h-10 w-full text-sm")} />
+            </label>
+            <label className="block text-[13px] text-ink-2">
+              Password
+              <input name="password" type="password" required autoComplete="current-password" className={cn(fieldClass, "mt-1.5 block h-10 w-full text-sm")} />
+            </label>
+            <Button type="submit" className="h-10 w-full">Sign in with password</Button>
+          </form>
           {samples.length > 0 && (
-            <form action="/auth/signin" method="post" className="mt-8 border-t border-line pt-6">
+            <form action="/auth/signin" method="post" className="mt-7 border-t border-line pt-6">
               <p className="text-[13px] text-ink-2">No keys yet, so try it with a sample account:</p>
               <div className="mt-3 flex gap-2">
                 {samples.map(({ email, label }) => (

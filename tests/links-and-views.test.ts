@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { AppError, fromDatabase } from "@/lib/errors";
 import { allowsEmbedding, parseGitHubUrl, parseYouTubeId, safeHttpUrl } from "@/lib/links";
-import type { Board, Score, Theme } from "@/lib/types";
-import { buildGroups, buildJudgeView, buildResults, canEvenOut, findPerson, usedOAuth } from "@/lib/views";
+import type { Board, Score } from "@/lib/types";
+import { checkPassword, hashPassword, readSession, writeSession } from "@/lib/password";
+import { buildJudgeView, buildLoads, buildResults, findPerson, usedOAuth } from "@/lib/views";
 
 vi.mock("server-only", () => ({}));
 
@@ -56,31 +58,36 @@ describe("links", () => {
 const score = (teamId: string, judgeId: string, each: number): Score => ({
   teamId, judgeId, technology: each, design: each, business: each, presentation: each, inspiration: each, total: each * 5, updatedAt: "",
 });
-const project = (teamId: string, theme: Theme, groupId: string) => ({
-  teamId, teamCode: teamId, teamName: `Team ${teamId}`, theme, groupId, title: teamId, tagline: null, submittedAt: "", updatedAt: "",
+const project = (teamId: string) => ({
+  teamId, teamCode: teamId, teamName: `Team ${teamId}`, leaderName: "Lead", title: teamId, tagline: null, submittedAt: "", updatedAt: "",
 });
 const board: Board = {
   revision: 1,
   organizers: [{ email: "lead@example.org", name: "Lead" }, { email: "both@example.org", name: null }],
-  groups: [
-    { id: "g1", name: "Health A", theme: "healthcare" },
-    { id: "g2", name: "Health B", theme: "healthcare" },
-    { id: "g3", name: "FinTech", theme: "fintech" },
-  ],
   judges: [
-    { id: "j1", name: "One", email: "one@example.org", groupId: "g1", isAdmin: false, isActive: true },
-    { id: "j2", name: "Two", email: "both@example.org", groupId: "g2", isAdmin: false, isActive: true },
-    { id: "j3", name: "Three", email: "three@example.org", groupId: null, isAdmin: true, isActive: false },
-    { id: "j4", name: "Four", email: "four@example.org", groupId: null, isAdmin: true, isActive: true },
+    { id: "j1", name: "One", email: "one@example.org", isAdmin: false, isActive: true, passwordSetAt: null },
+    { id: "j2", name: "Two", email: "both@example.org", isAdmin: false, isActive: true, passwordSetAt: null },
+    { id: "j3", name: "Three", email: "three@example.org", isAdmin: true, isActive: false, passwordSetAt: null },
+    { id: "j4", name: "Four", email: "four@example.org", isAdmin: true, isActive: true, passwordSetAt: null },
   ],
-  projects: [project("a", "healthcare", "g1"), project("b", "healthcare", "g1"), project("c", "healthcare", "g1"), project("d", "fintech", "g3")],
+  projects: [project("a"), project("b"), project("c"), project("d")],
+  waiting: [{ teamId: "w", teamCode: "w", teamName: "Team w", leaderName: "Lead" }, { teamId: "x", teamCode: "x", teamName: "Team x", leaderName: "Lead" }],
   assignments: [
     { teamId: "a", judgeId: "j1" }, { teamId: "a", judgeId: "j2" }, { teamId: "b", judgeId: "j1" }, { teamId: "c", judgeId: "j1" }, { teamId: "d", judgeId: "j3" },
+    { teamId: "w", judgeId: "j2" },
   ],
   scores: [score("a", "j1", 4), score("a", "j2", 3), score("b", "j1", 3.5), score("d", "j3", 1)],
 };
 
 describe("access", () => {
+  it("says so when the database is older than the portal", () => {
+    // Supabase's own words when a function is missing.
+    const error = fromDatabase("Could not find the function public.judging_state without parameters in the schema cache");
+    expect(error).toBeInstanceOf(AppError);
+    expect(error.message).toContain("supabase/judging-schema.sql");
+    expect(fromDatabase("Invalid API key")).not.toBeInstanceOf(AppError);
+  });
+
   it("reads roles from the organizer list and the judge list", () => {
     expect(findPerson(board, " Lead@Example.org ")).toEqual({ email: "lead@example.org", name: "Lead", isAdmin: true, judgeId: null });
     expect(findPerson(board, "one@example.org")).toMatchObject({ isAdmin: false, judgeId: "j1" });
@@ -94,7 +101,26 @@ describe("access", () => {
     expect(findPerson(board, "")).toBeNull();
   });
 
-  it("accepts Google sessions and refuses password ones", () => {
+  it("checks a portal password against its hash", async () => {
+    const [one, two] = await Promise.all([hashPassword("dune walker 27"), hashPassword("dune walker 27")]);
+    expect(one).not.toBe(two);
+    expect(one).not.toContain("dune");
+    expect(await checkPassword("dune walker 27", one)).toBe(true);
+    expect(await checkPassword("dune walker 28", one)).toBe(false);
+  });
+
+  it("trusts only sessions it signed that haven't run out", () => {
+    const session = { judgeId: "j1", setAt: 5, until: Date.now() + 1000 };
+    const cookie = writeSession(session, "secret");
+    expect(readSession(cookie, "secret")).toEqual(session);
+    expect(readSession(cookie, "other")).toBeNull();
+    const forged = Buffer.from(JSON.stringify({ ...session, judgeId: "j2" })).toString("base64url");
+    expect(readSession(`${forged}.${cookie.split(".")[1]}`, "secret")).toBeNull();
+    expect(readSession(writeSession({ ...session, until: Date.now() - 1 }, "secret"), "secret")).toBeNull();
+    for (const bad of [undefined, "", "x", "x.y", ".", cookie.split(".")[0]]) expect(readSession(bad, "secret")).toBeNull();
+  });
+
+  it("accepts Google sessions and refuses the main site's password ones", () => {
     expect(usedOAuth([{ method: "oauth", timestamp: 1 }])).toBe(true);
     expect(usedOAuth(["oauth"])).toBe(true);
     expect(usedOAuth([{ method: "password", timestamp: 1 }])).toBe(false);
@@ -106,24 +132,20 @@ describe("views", () => {
   it("shows a judge only their own teams and scores, and nobody's email", () => {
     const view = buildJudgeView(board, "j2")!;
     expect(view.teams.map((t) => t.teamId)).toEqual(["a"]);
-    expect(view.judge.group).toBe("Health B");
     expect(view.teams[0].score?.total).toBe(15);
+    expect(view.waiting).toEqual([{ teamId: "w", teamName: "Team w" }]);
     expect(JSON.stringify(view)).not.toMatch(/j1|example\.org/);
     expect(buildJudgeView(board, "j3")).toBeNull();
   });
 
-  it("counts teams per group and knows when they can be shared out", () => {
-    expect(buildGroups(board).map((g) => [g.group.name, g.judges.length, g.teams.length])).toEqual([
-      ["Health A", 1, 3], ["Health B", 1, 0], ["FinTech", 0, 1],
-    ]);
-    expect(canEvenOut(board)).toBe(true);
-    expect(canEvenOut({ ...board, scores: [...board.scores, score("c", "j1", 1)] })).toBe(false);
+  it("counts each judge's teams and how many they have scored", () => {
+    expect(buildLoads(board).map((l) => [l.judge.id, l.teams.length, l.scored])).toEqual([["j1", 3, 2], ["j2", 2, 1], ["j3", 1, 1], ["j4", 0, 0]]);
   });
 
-  it("averages judges, ranks per theme and lets ties share a place", () => {
+  it("averages judges, ranks every team together and lets ties share a place", () => {
     const rows = buildResults(board);
     expect(rows.map((r) => [r.project.teamId, r.average.total, r.rank, r.scored])).toEqual([
-      ["a", 17.5, 1, 2], ["b", 17.5, 1, 1], ["d", 5, 1, 1],
+      ["a", 17.5, 1, 2], ["b", 17.5, 1, 1], ["d", 5, 3, 1],
     ]);
   });
 });

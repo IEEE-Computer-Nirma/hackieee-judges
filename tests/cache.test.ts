@@ -6,11 +6,11 @@ import type { Board } from "@/lib/types";
 const board = (revision: number, teams = 0): Board => ({
   revision,
   organizers: [],
-  groups: [],
   judges: [],
   projects: Array.from({ length: teams }, (_, i) => ({
-    teamId: String(i), teamCode: "", teamName: "", theme: null, groupId: null, title: "", tagline: null, submittedAt: "", updatedAt: "",
+    teamId: String(i), teamCode: "", teamName: "", leaderName: "", title: "", tagline: null, submittedAt: "", updatedAt: "",
   })),
+  waiting: [],
   assignments: [],
   scores: [],
 });

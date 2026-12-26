@@ -11,7 +11,7 @@ import { Notice, Wordmark } from "@/components/ui";
 import { useLive } from "@/hooks/use-live";
 import { prefetch, useRemote } from "@/hooks/use-remote";
 import { cn } from "@/lib/cn";
-import type { ProjectDetail, ScoreValues } from "@/lib/types";
+import { DATES, type ProjectDetail, type ScoreValues } from "@/lib/types";
 import type { JudgeTeam, JudgeView } from "@/lib/views";
 
 const POLL_MS = 30_000;
@@ -31,7 +31,7 @@ export function Workspace({
 }) {
   const judgeId = initial.data.judge.id;
   const { data, error, post } = useLive<JudgeView>(`/api/judge/${judgeId}`, POLL_MS, initial);
-  const { judge, teams } = data;
+  const { judge, teams, waiting } = data;
 
   const [chosenId, setChosenId] = useState(initialTeamId);
   const [expanded, setExpanded] = useState(false);
@@ -65,11 +65,11 @@ export function Workspace({
     <div className="flex min-h-(--screen) flex-col lg:h-(--screen)">
       <header className="flex h-14 shrink-0 items-center gap-6 border-b border-line px-5">
         <Wordmark className="max-md:hidden" />
-        <p className="min-w-0 truncate text-ink-2">
-          <span className="text-ink">{judge.name}</span>
-          {judge.group && <span className="max-sm:hidden">, {judge.group}</span>}
+        <p className="min-w-0 truncate">
+          {judge.name}
         </p>
-        <div className="ml-auto flex shrink-0 items-center gap-3">
+        <p className="ml-auto shrink-0 text-[13px] text-ink-3 max-md:hidden">Judging is on {DATES.judging}</p>
+        <div className="flex shrink-0 items-center gap-3 max-md:ml-auto">
           {!readOnly && isAdmin && <RoleSwitch at="judge" judgeId={judgeId} />}
           {!readOnly && <SignOut className="-mr-2.5" />}
         </div>
@@ -92,9 +92,22 @@ export function Workspace({
 
       {!current ? (
         <main className="flex-1">
-          <Notice title="No teams assigned to you yet">
-            Teams appear here on their own once projects are submitted. You can leave this page open.
-          </Notice>
+          {waiting.length > 0 ? (
+            <Notice
+              title={waiting.length === 1 ? "You have 1 team to judge" : `You have ${waiting.length} teams to judge`}
+              action={
+                <ul aria-label="Your teams" className="w-full max-w-xs divide-y divide-line border-y border-line text-left">
+                  {waiting.map(({ teamId, teamName }) => <li key={teamId} className="truncate py-2.5">{teamName}</li>)}
+                </ul>
+              }
+            >
+              Nothing is submitted yet. Teams have until {DATES.deadline}, and judging is on {DATES.judging}. Each project opens here once it is in.
+            </Notice>
+          ) : (
+            <Notice title="No teams assigned to you yet">
+              They appear here on their own once an organizer gives you some. Judging is on {DATES.judging}.
+            </Notice>
+          )}
         </main>
       ) : (
         <main className={cn("grid min-h-0 flex-1", !expanded && "lg:grid-cols-[minmax(480px,5fr)_6fr]")}>
@@ -102,7 +115,7 @@ export function Workspace({
             aria-label="Submission and scores"
             className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", expanded && "lg:hidden")}
           >
-            <TeamNav teams={teams} current={current} onOpen={open} />
+            <TeamNav teams={teams} waiting={waiting} current={current} onOpen={open} />
             <Submission key={current.teamId} team={current} project={project} error={projectError} onRetry={retry} />
             <ScorePanel
               key={`score-${current.teamId}`}

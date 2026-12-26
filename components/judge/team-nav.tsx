@@ -5,10 +5,21 @@ import { motion } from "motion/react";
 import { useRef } from "react";
 import { Button, ScoreShape } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import type { JudgeTeam } from "@/lib/views";
+import { DATES } from "@/lib/types";
+import type { JudgeTeam, JudgeView } from "@/lib/views";
 
 /** Where the judge is in their list: a menu of teams, and one block per team that fills as they score. */
-export function TeamNav({ teams, current, onOpen }: { teams: JudgeTeam[]; current: JudgeTeam; onOpen: (teamId: string) => void }) {
+export function TeamNav({
+  teams,
+  waiting,
+  current,
+  onOpen,
+}: {
+  teams: JudgeTeam[];
+  waiting: JudgeView["waiting"];
+  current: JudgeTeam;
+  onOpen: (teamId: string) => void;
+}) {
   const menu = useRef<HTMLDivElement>(null);
   const index = teams.indexOf(current);
   const scored = teams.filter((t) => t.score).length;
@@ -31,7 +42,7 @@ export function TeamNav({ teams, current, onOpen }: { teams: JudgeTeam[]; curren
           <span className="sr-only">Choose another team</span>
         </button>
         <span className="ml-auto pr-2 text-[13px] whitespace-nowrap text-ink-2 tabular-nums">
-          {scored} of {teams.length} scored
+          {scored} of {teams.length} scored{waiting.length > 0 && `, ${waiting.length} to come`}
         </span>
         <Button variant="quiet" className="w-9 px-0" aria-label="Previous team" disabled={index <= 0} onClick={() => onOpen(teams[index - 1].teamId)}>
           <CaretLeft size={16} />
@@ -99,6 +110,14 @@ export function TeamNav({ teams, current, onOpen }: { teams: JudgeTeam[]; curren
             </li>
           ))}
         </ul>
+        {waiting.length > 0 && (
+          <div className="mt-1.5 border-t border-line px-3 pt-3 pb-2 text-ink-3">
+            <p className="text-[13px]">Yours too, not submitted yet. They have until {DATES.deadline}.</p>
+            <ul className="mt-1.5 space-y-1">
+              {waiting.map(({ teamId, teamName }) => <li key={teamId} className="truncate">{teamName}</li>)}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );

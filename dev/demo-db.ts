@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { fromDatabase } from "@/lib/errors";
-import type { Board, Theme } from "@/lib/types";
+import type { Board } from "@/lib/types";
 
 const JUDGES = [
   "Meera Iyer", "Anil Kapadia", "Farah Sheikh",
@@ -15,9 +15,15 @@ const JUDGES = [
   "Ishita Banerjee", "Karan Malhotra", "Leela Thomas",
 ];
 
+const NOT_SUBMITTED = [
+  { team: "Half Built", leader: "Asha Menon" },
+  { team: "Last Commit", leader: "Dev Trivedi" },
+  { team: "Open Tabs", leader: "Zoya Qureshi" },
+  { team: "Works Locally", leader: "Nikhil Rane" },
+];
+
 interface Sample {
   team: string;
-  theme: Theme;
   title: string;
   tagline: string;
   description: string;
@@ -29,7 +35,6 @@ interface Sample {
 const SAMPLES: Sample[] = [
   {
     team: "Signal Dunes",
-    theme: "healthcare",
     title: "SignBridge",
     tagline: "Live captions for sign language on video calls",
     description:
@@ -40,7 +45,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Ward Eleven",
-    theme: "healthcare",
     title: "PillPath",
     tagline: "Medicine reminders a grandparent can actually use",
     description:
@@ -51,7 +55,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Kerb Appeal",
-    theme: "healthcare",
     title: "RampMap",
     tagline: "Step-free routes mapped by the people who need them",
     description:
@@ -62,7 +65,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Quiet Room",
-    theme: "healthcare",
     title: "Calmcast",
     tagline: "A classroom noise guide for students with sensory needs",
     description:
@@ -73,7 +75,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Second Opinion",
-    theme: "healthcare",
     title: "LabLens",
     tagline: "Lab reports explained in plain language",
     description:
@@ -84,7 +85,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Carbon Copy",
-    theme: "sustainability",
     title: "LedgerLeaf",
     tagline: "Turns purchase invoices into a carbon report",
     description:
@@ -95,7 +95,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Night Shift",
-    theme: "sustainability",
     title: "GridNudge",
     tagline: "Moves factory loads to cleaner hours",
     description:
@@ -106,7 +105,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Loop Theory",
-    theme: "sustainability",
     title: "Offcut",
     tagline: "A marketplace for fabric waste between tailors",
     description:
@@ -117,7 +115,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Tidewatch",
-    theme: "sustainability",
     title: "DripCheck",
     tagline: "Finds water leaks from the sound of a pipe",
     description:
@@ -128,7 +125,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Basis Point",
-    theme: "fintech",
     title: "CalmTrade",
     tagline: "Shows why a stock moved before you react",
     description:
@@ -139,7 +135,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Odd Lot",
-    theme: "fintech",
     title: "SpikeSense",
     tagline: "Flags unusual trading in small caps",
     description:
@@ -150,7 +145,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Paper Trail",
-    theme: "fintech",
     title: "Khata",
     tagline: "Cash flow forecasts from a shopkeeper's notebook",
     description:
@@ -161,7 +155,6 @@ const SAMPLES: Sample[] = [
   },
   {
     team: "Margin Call",
-    theme: "fintech",
     title: "FeeFinder",
     tagline: "Every hidden charge on a loan, added up",
     description:
@@ -188,33 +181,44 @@ async function create(): Promise<PGlite> {
   for (const [i, s] of SAMPLES.entries()) {
     await pg.query(
       `WITH t AS (
-         INSERT INTO teams (team_code, name, track_id, track_preference, dev_theme, leader_name, leader_university, member_count)
-         VALUES ($1, $2, (SELECT id FROM tracks WHERE slug = 'swe'), 'SWE', $3, 'Sample Leader', 'Sample University', $4)
+         INSERT INTO teams (team_code, name, track_id, track_preference, leader_name, leader_university, member_count)
+         VALUES ($1, $2, (SELECT id FROM tracks WHERE slug = 'swe'), 'SWE', 'Sample Leader', 'Sample University', $3)
          RETURNING id
        )
        INSERT INTO project_submissions
          (team_id, track_slug, project_title, tagline, description, tech_stack, github_url, youtube_url, live_demo_url, submitted_at, updated_at)
-       SELECT id, 'swe', $5, $6, $7, $8, $9, $10, $11,
-              now() - make_interval(mins => $12), now() - make_interval(mins => $12)
+       SELECT id, 'swe', $4, $5, $6, $7, $8, $9, $10,
+              now() - make_interval(mins => $11), now() - make_interval(mins => $11)
        FROM t`,
       [
-        `DEMO${i + 1}`, s.team, s.theme, (i % 4) + 1, s.title, s.tagline, s.description, s.stack, s.repo,
+        `DEMO${i + 1}`, s.team, (i % 4) + 1, s.title, s.tagline, s.description, s.stack, s.repo,
         i % 2 ? "https://youtu.be/M7lc1UVf-VE" : "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
         s.demo, 200 - i * 7,
       ]
     );
   }
 
-  await pg.exec(read("supabase/judging-schema.sql"));
-  await pg.exec("INSERT INTO admin_users (email, full_name) VALUES ('organizer@example.com', 'Tara Joshi')");
-  const { rows: seeded } = await pg.query<{ id: string }>("SELECT id FROM judge_profiles ORDER BY created_at");
-  for (const [i, name] of JUDGES.entries()) {
-    // The last one has no email yet, to show how that looks.
-    const email = i < JUDGES.length - 1 ? `${name.toLowerCase().replace(" ", ".")}@example.com` : null;
-    await pg.query("UPDATE judge_profiles SET name = $1, email = $2 WHERE id = $3", [name, email, seeded[i].id]);
+  for (const [i, { team, leader }] of NOT_SUBMITTED.entries()) {
+    await pg.query(
+      `INSERT INTO teams (team_code, name, track_id, track_preference, leader_name, leader_university, member_count)
+       VALUES ($1, $2, (SELECT id FROM tracks WHERE slug = 'swe'), 'SWE', $3, 'Sample University', 3)`,
+      [`WAIT${i + 1}`, team, leader]
+    );
   }
 
-  const { rows } = await pg.query<{ board: Board }>("SELECT judging_refresh() AS board");
+  await pg.exec(read("supabase/judging-schema.sql"));
+  await pg.exec("INSERT INTO admin_users (email, full_name) VALUES ('organizer@example.com', 'Tara Joshi')");
+  for (const [i, name] of JUDGES.entries()) {
+    // The last one has no email yet, to show how that looks.
+    const email = i < JUDGES.length - 1 ? `${name.toLowerCase().replace(" ", ".")}@example.com` : "";
+    await pg.query("SELECT judging_save_person(NULL, $1, $2, false, NULL)", [name, email]);
+  }
+
+  // The latest submissions still wait for judges, and one judge has teams that haven't submitted.
+  await pg.exec("SELECT judging_fill()");
+  await pg.exec("DELETE FROM judge_assignments WHERE team_id IN (SELECT team_id FROM project_submissions ORDER BY submitted_at DESC LIMIT 4)");
+  await pg.exec("INSERT INTO judge_assignments (team_id, judge_id) SELECT t.id, j.id FROM teams t, judge_profiles j WHERE t.team_code IN ('WAIT1', 'WAIT3') AND j.name = 'Meera Iyer'");
+  const { rows } = await pg.query<{ board: Board }>("SELECT judging_state() AS board");
   for (const [i, { judgeId, teamId }] of rows[0].board.assignments.entries()) {
     if (i % 5 > 1) continue;
     await pg.query("SELECT judging_submit_score($1, $2, $3, $4, $5, $6, $7)", [judgeId, teamId, ...SAMPLE_SCORES[(i * 3) % 7 % 5]]);

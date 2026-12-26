@@ -15,7 +15,7 @@ import { MIN_JUDGES, type Board, type Score } from "@/lib/types";
 import { buildTeamRows, type AdminView } from "@/lib/views";
 
 const POLL_MS = 10_000;
-const VIEWS = ["scores", "teams", "judges"] as const;
+const VIEWS = ["teams", "scores", "judges"] as const;
 type View = (typeof VIEWS)[number];
 
 /** Sends a change and returns an error message, or null when it worked. */
@@ -46,8 +46,7 @@ function useFreshScores(board: Board): ReadonlySet<string> {
 export function Portal({ initial, initialView }: { initial: { data: AdminView; etag: string }; initialView: unknown }) {
   const { data, error, post } = useLive<AdminView>("/api/admin", POLL_MS, initial);
   const { me, board } = data;
-  const [view, setView] = useState<View>(VIEWS.find((v) => v === initialView) ?? "scores");
-  const [judgeFilter, setJudgeFilter] = useState<string | null>(null);
+  const [view, setView] = useState<View>(VIEWS.find((v) => v === initialView) ?? "teams");
   const [joining, setJoining] = useState(false);
   const act = useCallback<Act>((action) => post(action), [post]);
   const fresh = useFreshScores(board);
@@ -64,19 +63,18 @@ export function Portal({ initial, initialView }: { initial: { data: AdminView; e
     );
   }
 
-  function open(next: View, judgeId: string | null = null) {
+  function open(next: View) {
     setView(next);
-    setJudgeFilter(judgeId);
     window.history.replaceState(null, "", `?view=${next}`);
   }
 
   const active = board.judges.filter((j) => j.isActive);
   const nav = [
-    { key: "scores", label: "Live scores", icon: Ranking, count: null, attention: null },
     {
-      key: "teams", label: "Teams", icon: Stack, count: board.projects.length,
-      attention: buildTeamRows(board).some((t) => t.judges.length < MIN_JUDGES) ? "some teams need more judges" : null,
+      key: "teams", label: "Teams", icon: Stack, count: board.projects.length + board.waiting.length,
+      attention: buildTeamRows(board).some((t) => t.project && t.judges.length < MIN_JUDGES) ? "some submissions need more judges" : null,
     },
+    { key: "scores", label: "Live scores", icon: Ranking, count: null, attention: null },
     {
       key: "judges", label: "Judges", icon: UsersThree, count: active.length,
       attention: active.some((j) => !j.email) ? "some judges have no email" : null,
@@ -138,18 +136,15 @@ export function Portal({ initial, initialView }: { initial: { data: AdminView; e
       </aside>
 
       <main key={view} className="mx-auto w-full max-w-[1320px] min-w-0 px-8 pt-8 pb-28 animate-rise max-md:px-4">
-        {view === "scores" && <Scores board={board} act={act} fresh={fresh} onOpenJudge={(id) => open("teams", id)} />}
-        {view === "teams" && (
-          <Teams board={board} act={act} fresh={fresh} judgeFilter={judgeFilter} onClearJudge={() => setJudgeFilter(null)} />
-        )}
+        {view === "teams" && <Teams board={board} act={act} />}
+        {view === "scores" && <Scores board={board} fresh={fresh} />}
         {view === "judges" && <Judges board={board} act={act} me={me} />}
       </main>
 
       {joining && (
         <PersonDialog
-          board={board}
           act={act}
-          person={{ id: null, name: me.name === me.email ? "" : me.name, email: me.email, groupId: null, isAdmin: false }}
+          person={{ id: null, name: me.name === me.email ? "" : me.name, email: me.email, isAdmin: false }}
           title="Join as a judge"
           onClose={() => setJoining(false)}
         />

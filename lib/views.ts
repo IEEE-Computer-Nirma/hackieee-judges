@@ -1,4 +1,4 @@
-import type { Board, Group, Judge, Person, ProjectSummary, Score } from "@/lib/types";
+import type { Board, Judge, Person, ProjectSummary, Score, Team } from "@/lib/types";
 
 /**
  * Roles come from the board, so checking them never reads the database. Admins are the main
@@ -18,8 +18,8 @@ export function findPerson(board: Board, email: string): Person | null {
 }
 
 /**
- * The main site also has passwords, and a password account doesn't prove who owns the email.
- * Only sessions that came through a provider such as Google count here.
+ * From Supabase Auth, only sessions that came through a provider such as Google count.
+ * Passwords for this portal are its own: see lib/password.ts.
  */
 export function usedOAuth(amr: unknown): boolean {
   return Array.isArray(amr) && amr.some((entry) => (typeof entry === "string" ? entry : entry?.method) === "oauth");
@@ -37,8 +37,10 @@ export interface JudgeTeam {
 /** What one judge may see: their own teams and their own scores, nobody else's. */
 export interface JudgeView {
   revision: number;
-  judge: { id: string; name: string; group: string | null };
+  judge: { id: string; name: string };
   teams: JudgeTeam[];
+  /** Theirs too, but nothing to score until the team submits. */
+  waiting: Pick<Team, "teamId" | "teamName">[];
 }
 
 export function buildJudgeView(board: Board, judgeId: string): JudgeView | null {
@@ -48,12 +50,13 @@ export function buildJudgeView(board: Board, judgeId: string): JudgeView | null 
   const scores = new Map(board.scores.filter((s) => s.judgeId === judgeId).map((s) => [s.teamId, s]));
   return {
     revision: board.revision,
-    judge: { id: judge.id, name: judge.name, group: board.groups.find((g) => g.id === judge.groupId)?.name ?? null },
+    judge: { id: judge.id, name: judge.name },
     teams: board.projects
       .filter((p) => mine.has(p.teamId))
       .map(({ teamId, teamName, title, tagline, updatedAt }) => ({
         teamId, teamName, title, tagline, updatedAt, score: scores.get(teamId) ?? null,
       })),
+    waiting: board.waiting.filter((t) => mine.has(t.teamId)).map(({ teamId, teamName }) => ({ teamId, teamName })),
   };
 }
 
@@ -66,12 +69,13 @@ export interface AdminView {
 
 export interface JudgeLoad {
   judge: Judge;
-  teams: { teamId: string; teamName: string; scored: boolean }[];
+  teams: { teamId: string; teamName: string; submitted: boolean; scored: boolean }[];
   scored: number;
 }
 
 export function buildLoads(board: Board): JudgeLoad[] {
-  const names = new Map(board.projects.map((p) => [p.teamId, p.teamName]));
+  const names = new Map([...board.projects, ...board.waiting].map((t) => [t.teamId, t.teamName]));
+  const submitted = new Set(board.projects.map((p) => p.teamId));
   const scored = new Set(board.scores.map((s) => `${s.teamId}:${s.judgeId}`));
   return board.judges.map((judge) => {
     const teams = board.assignments
@@ -79,60 +83,40 @@ export function buildLoads(board: Board): JudgeLoad[] {
       .map((a) => ({
         teamId: a.teamId,
         teamName: names.get(a.teamId) ?? "",
+        submitted: submitted.has(a.teamId),
         scored: scored.has(`${a.teamId}:${a.judgeId}`),
       }));
     return { judge, teams, scored: teams.filter((t) => t.scored).length };
   });
 }
 
-export interface GroupLoad {
-  group: Group;
-  judges: JudgeLoad[];
-  teams: ProjectSummary[];
-}
-
-export function buildGroups(board: Board): GroupLoad[] {
-  const loads = buildLoads(board).filter((l) => l.judge.isActive);
-  return board.groups.map((group) => ({
-    group,
-    judges: loads.filter((l) => l.judge.groupId === group.id),
-    teams: board.projects.filter((p) => p.groupId === group.id),
-  }));
-}
-
-/** True when sharing teams evenly between two groups of a theme would move something. */
-export function canEvenOut(board: Board): boolean {
-  const scored = new Set(board.scores.map((s) => s.teamId));
-  const groups = buildGroups(board).filter((g) => g.judges.length > 0);
-  return groups.some(
-    (a) =>
-      a.teams.some((t) => !scored.has(t.teamId)) &&
-      groups.some((b) => b.group.theme === a.group.theme && a.teams.length - b.teams.length >= 2)
-  );
-}
-
 export interface TeamRow {
-  project: ProjectSummary;
+  team: Team;
+  /** Null until the team submits. */
+  project: ProjectSummary | null;
   judges: { judge: Judge; score: Score | null }[];
 }
 
-/** Judges are in the same order on every team, so the rows can be compared. */
+/** Submitted teams first. Judges are in the same order on every team, so the rows can be compared. */
 export function buildTeamRows(board: Board): TeamRow[] {
   const assigned = new Set(board.assignments.map((a) => `${a.teamId}:${a.judgeId}`));
   const scores = new Map(board.scores.map((s) => [`${s.teamId}:${s.judgeId}`, s]));
-  return board.projects.map((project) => ({
+  const teams = [...board.projects.map((p) => ({ team: p, project: p })), ...board.waiting.map((team) => ({ team, project: null }))];
+  return teams.map(({ team, project }) => ({
+    team,
     project,
     judges: board.judges
-      .filter((judge) => assigned.has(`${project.teamId}:${judge.id}`))
-      .map((judge) => ({ judge, score: scores.get(`${project.teamId}:${judge.id}`) ?? null })),
+      .filter((judge) => assigned.has(`${team.teamId}:${judge.id}`))
+      .map((judge) => ({ judge, score: scores.get(`${team.teamId}:${judge.id}`) ?? null })),
   }));
 }
 
 export interface ResultRow extends TeamRow {
+  project: ProjectSummary;
   /** Judges who have scored this team. */
   scored: number;
   average: Pick<Score, "technology" | "design" | "business" | "presentation" | "inspiration" | "total">;
-  /** Place within the theme. Equal totals share a place. */
+  /** Equal totals share a place. */
   rank: number;
 }
 
@@ -144,9 +128,10 @@ export function buildResults(board: Board): ResultRow[] {
   const rows = buildTeamRows(board)
     .flatMap((row) => {
       const all = row.judges.flatMap(({ score }) => (score ? [score] : []));
-      if (all.length === 0) return [];
+      if (!row.project || all.length === 0) return [];
       return [{
         ...row,
+        project: row.project,
         scored: all.length,
         rank: 0,
         average: {
@@ -162,8 +147,7 @@ export function buildResults(board: Board): ResultRow[] {
     .sort((a, b) => b.average.total - a.average.total || a.project.teamName.localeCompare(b.project.teamName));
 
   for (const row of rows) {
-    row.rank =
-      1 + rows.filter((r) => r.project.theme === row.project.theme && r.average.total > row.average.total + 1e-9).length;
+    row.rank = 1 + rows.filter((r) => r.average.total > row.average.total + 1e-9).length;
   }
   return rows;
 }
