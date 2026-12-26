@@ -4,8 +4,6 @@ CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
 
-CREATE TYPE public.dev_track_theme AS ENUM ('healthcare', 'sustainability', 'fintech');
-
 CREATE TABLE public.tracks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT UNIQUE NOT NULL,
@@ -19,7 +17,6 @@ CREATE TABLE public.teams (
   name TEXT NOT NULL,
   track_id UUID REFERENCES public.tracks(id) ON DELETE SET NULL,
   track_preference TEXT,
-  dev_theme public.dev_track_theme,
   leader_name TEXT NOT NULL,
   leader_university TEXT NOT NULL,
   member_count INT NOT NULL DEFAULT 1

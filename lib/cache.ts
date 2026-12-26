@@ -39,9 +39,9 @@ const LOCAL_CHECK_MS = 1_000;
 const KEEP_SECONDS = 2 * 60 * 60;
 const LOCK_MS = 8_000;
 
-const META_KEY = "hackieee:judging:meta:v2";
-const LOCK_KEY = "hackieee:judging:lock:v2";
-const boardKey = (etag: string) => `hackieee:judging:board:v2:${etag}`;
+const META_KEY = "hackieee:judging:meta:v3";
+const LOCK_KEY = "hackieee:judging:lock:v3";
+const boardKey = (etag: string) => `hackieee:judging:board:v3:${etag}`;
 
 /**
  * Two servers can finish out of order. Never let an older revision replace a newer one.

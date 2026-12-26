@@ -74,14 +74,15 @@ export function ScoreShape({ score, className }: { score: ScoreValues | null; cl
 }
 
 /** One block per team or judge, scored ones first. Progress is obvious without reading a number. */
-export function Blocks({ items }: { items: { id: string; label: string; done: boolean }[] }) {
+export function Blocks({ items }: { items: { id: string; label: string; done: boolean; waiting?: boolean }[] }) {
+  const place = (item: (typeof items)[number]) => (item.done ? 0 : item.waiting ? 2 : 1);
   return (
     <span aria-hidden className="flex flex-wrap gap-[3px]">
-      {items.toSorted((a, b) => Number(b.done) - Number(a.done)).map(({ id, label, done }) => (
+      {items.toSorted((a, b) => place(a) - place(b)).map(({ id, label, done, waiting }) => (
         <span
           key={id}
-          title={`${label}: ${done ? "scored" : "not scored yet"}`}
-          className={cn("h-3 w-1.5 rounded-[2px] transition-colors duration-500", done ? "bg-spice" : "bg-control/45")}
+          title={`${label}: ${done ? "scored" : waiting ? "not submitted yet" : "not scored yet"}`}
+          className={cn("h-3 w-1.5 rounded-[2px] transition-colors duration-500", done ? "bg-spice" : waiting ? "border border-control/45" : "bg-control/45")}
         />
       ))}
     </span>
@@ -89,6 +90,12 @@ export function Blocks({ items }: { items: { id: string; label: string; done: bo
 }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const clock = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata",
+});
+/** "3 Jan, 21:40", always in Indian time. */
+export const when = (iso: string) => clock.format(new Date(iso));
 
 /** Averages show one decimal only when they need it. */
 export const points = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));

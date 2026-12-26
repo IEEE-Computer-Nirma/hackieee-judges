@@ -1,312 +1,330 @@
 "use client";
 
-import { Check, LockSimple, X } from "@phosphor-icons/react";
-import { useState } from "react";
-import { scoreKey, type Act } from "@/components/admin/portal";
-import { Flash } from "@/components/admin/scores";
-import { Dialog } from "@/components/dialog";
-import { Alert, Button, fieldClass, Notice, plural, points } from "@/components/ui";
+import { Check, CheckCircle, CircleDashed, LockSimple, Plus, X } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { Confirm, NEW_PERSON, PersonDialog } from "@/components/admin/judges";
+import type { Act } from "@/components/admin/portal";
+import { Alert, Blocks, Button, fieldClass, Notice, plural, when } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { MAX_JUDGES, MAX_TOTAL, MIN_JUDGES, THEME_SHORT_LABELS, type Board } from "@/lib/types";
-import { buildGroups, buildLoads, buildResults, buildTeamRows, type TeamRow } from "@/lib/views";
+import { DATES, MAX_JUDGES, MIN_JUDGES, type Board } from "@/lib/types";
+import { buildLoads, buildTeamRows, type JudgeLoad, type TeamRow } from "@/lib/views";
 
-const NO_GROUP = "none";
+/** Which rows the list shows. A judge can only be missing on a team that has submitted. */
+const FILTERS = {
+  all: { label: "All", match: () => true },
+  submitted: { label: "Submitted", match: (row: TeamRow) => row.project !== null },
+  waiting: { label: "Not submitted", match: (row: TeamRow) => row.project === null },
+  short: { label: "Needs judges", match: (row: TeamRow) => row.project !== null && row.judges.length < MIN_JUDGES },
+};
+type Filter = keyof typeof FILTERS;
 
-/** Which group and which judges each team has, and the place to change both. */
-export function Teams({
-  board,
-  act,
-  fresh,
-  judgeFilter,
-  onClearJudge,
-}: {
-  board: Board;
-  act: Act;
-  fresh: ReadonlySet<string>;
-  judgeFilter: string | null;
-  onClearJudge: () => void;
-}) {
+/** Every team, whether it has submitted, and its judges, next to every judge with their load. */
+export function Teams({ board, act }: { board: Board; act: Act }) {
   const [query, setQuery] = useState("");
-  const [groupFilter, setGroupFilter] = useState("");
-  const [onlyShort, setOnlyShort] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [editing, setEditing] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Filter>("all");
+  const [judgeId, setJudgeId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<"fill" | "judge" | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
 
   const all = buildTeamRows(board);
-  const averages = new Map(buildResults(board).map((r) => [r.project.teamId, r.average.total]));
-  const filteredJudge = board.judges.find((j) => j.id === judgeFilter);
-  const short = all.filter((t) => t.judges.length < MIN_JUDGES).length;
-  const themeOf = new Map<string | null, string | null>(board.groups.map((g) => [g.id, g.theme]));
+  const open = all.find((r) => r.team.teamId === openId);
+  const filteredJudge = board.judges.find((j) => j.id === judgeId && j.isActive);
+  const short = all.filter(FILTERS.short.match);
+  // A filter that nothing matches any more switches itself off instead of showing an empty list.
+  const filter = all.some(FILTERS[chosen].match) ? chosen : "all";
+  const fillers = board.judges.filter((j) => j.isActive && !j.isAdmin);
+  const canFill = short.some((r) => fillers.some((j) => !r.judges.some(({ judge }) => judge.id === j.id)));
   const needle = query.trim().toLowerCase();
   const rows = all.filter(
-    ({ project, judges }) =>
-      (!filteredJudge || judges.some((j) => j.judge.id === filteredJudge.id)) &&
-      (!groupFilter || (project.groupId ?? NO_GROUP) === groupFilter) &&
-      (!onlyShort || judges.length < MIN_JUDGES) &&
-      (!needle || [project.teamName, project.title, project.teamCode].some((text) => text.toLowerCase().includes(needle)))
+    (row) =>
+      // The one being allocated stays in view, even when its new judges no longer match a filter.
+      row === open ||
+      ((!filteredJudge || row.judges.some(({ judge }) => judge.id === filteredJudge.id)) &&
+        FILTERS[filter].match(row) &&
+        (!needle ||
+          [row.team.teamName, row.team.teamCode, row.team.leaderName, row.project?.title ?? ""].some((text) => text.toLowerCase().includes(needle))))
   );
-  const picked = rows.filter((r) => selected.has(r.project.teamId)).map((r) => r.project.teamId);
-  const editingRow = all.find((r) => r.project.teamId === editing);
 
-  async function assign(teamIds: string[], groupId: string) {
-    setBusy(true);
-    const failure = await act({ type: "assignTeams", teamIds, groupId });
-    setBusy(false);
-    setError(failure);
-    if (!failure) setSelected(new Set());
-  }
-
-  function toggle(teamIds: string[], on: boolean) {
-    const next = new Set(selected);
-    teamIds.forEach((id) => (on ? next.add(id) : next.delete(id)));
-    setSelected(next);
-  }
-
-  if (all.length === 0) {
-    return <Notice title="No submissions yet">Teams get a group on their own as soon as they submit a project on the main site.</Notice>;
+  function close() {
+    setOpenId(null);
+    opener.current?.focus();
   }
 
   return (
-    <>
-      <h1 className="text-[22px] leading-tight font-medium">Teams</h1>
-      <p className="mt-1.5 text-pretty text-ink-2">
-        Each team is scored by everyone in its group. Use Change to pick other judges for one team.
-      </p>
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-10">
+      <section aria-labelledby="teams" className="min-w-0">
+        <h1 id="teams" className="text-[22px] leading-tight font-medium">Teams</h1>
+        <p className="mt-1.5 text-pretty text-ink-2">
+          {board.projects.length} of {plural(all.length, "team")} submitted. Teams submit on {DATES.submitting}, judging is on {DATES.judging}.
+        </p>
 
-      <div className="mt-7 flex flex-wrap items-end gap-3">
-        <label className="text-[13px] text-ink-2">
-          Find a team
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            autoComplete="off"
-            className={cn(fieldClass, "mt-1.5 block w-64 text-sm")}
-          />
-        </label>
-        <label className="text-[13px] text-ink-2">
-          Group
-          <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} className={cn(fieldClass, "mt-1.5 block w-48 text-sm")}>
-            <option value="">All groups</option>
-            {board.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            <option value={NO_GROUP}>No group</option>
-          </select>
-        </label>
-        {(short > 0 || onlyShort) && (
-          <Button aria-pressed={onlyShort} onClick={() => setOnlyShort(!onlyShort)} className={cn(onlyShort && "border-ink-3 bg-raised")}>
-            Fewer than {MIN_JUDGES} judges
-            <span className="text-alert tabular-nums">{short}</span>
-          </Button>
-        )}
-        {filteredJudge && (
-          <Button onClick={onClearJudge} className="animate-rise">
-            {filteredJudge.name}
-            <X size={14} aria-hidden />
-            <span className="sr-only">Show every judge</span>
-          </Button>
-        )}
-      </div>
-      {error && <Alert className="mt-5">{error}</Alert>}
+        {all.length === 0 ? (
+          <Notice title="No teams yet">Software engineering teams show up here on their own once they pick that track on the main site.</Notice>
+        ) : (
+          <>
+            <div role="group" aria-label="Show" className="mt-6 grid w-fit grid-cols-2 rounded-md border border-line p-0.5 max-sm:w-full sm:flex">
+              {(Object.keys(FILTERS) as Filter[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={filter === key}
+                  disabled={!all.some(FILTERS[key].match)}
+                  onClick={() => setChosen(key)}
+                  className={cn(
+                    "flex h-8 items-center justify-center gap-2 rounded-sm px-3 text-[13px] whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-out enabled:active:scale-[0.97] disabled:cursor-default disabled:text-ink-3",
+                    filter === key ? "bg-raised text-ink" : "text-ink-2 enabled:hover:text-ink"
+                  )}
+                >
+                  {FILTERS[key].label}
+                  <span className={cn("tabular-nums", key === "short" && short.length > 0 ? "text-alert" : "text-ink-3")}>
+                    {all.filter(FILTERS[key].match).length}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-5 flex flex-wrap items-end gap-3">
+              <label className="text-[13px] text-ink-2 max-sm:w-full">
+                Find a team
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  autoComplete="off"
+                  className={cn(fieldClass, "mt-1.5 block w-56 text-sm max-sm:w-full")}
+                />
+              </label>
+              {filteredJudge && (
+                <Button onClick={() => setJudgeId(null)} className="animate-rise">
+                  {filteredJudge.name}
+                  <X size={14} aria-hidden />
+                  <span className="sr-only">Show every team</span>
+                </Button>
+              )}
+              {canFill && <Button onClick={() => setDialog("fill")} className="sm:ml-auto">Auto-fill to {MIN_JUDGES} judges</Button>}
+            </div>
 
-      {rows.length === 0 ? (
-        <Notice title="No teams match">Try another name, or clear the filters.</Notice>
-      ) : (
-        <div className="@container mt-6 overflow-x-auto">
-          <table className="w-full min-w-[900px] table-fixed text-left">
-            <colgroup>
-              <col className="w-11" />
-              <col className="w-[27%]" />
-              <col className="w-48" />
-              <col />
-              <col className="w-24" />
-            </colgroup>
-            <thead className="border-b border-line text-[13px] text-ink-3">
-              <tr className="*:pb-2.5 *:font-normal">
-                <th scope="col" className="pl-3">
-                  <input
-                    type="checkbox"
-                    aria-label="Select every team in the list"
-                    className="block size-4"
-                    checked={picked.length === rows.length}
-                    ref={(el) => {
-                      if (el) el.indeterminate = picked.length > 0 && picked.length < rows.length;
+            {rows.length === 0 ? (
+              <Notice title="No teams match">Try another name, or clear the filters.</Notice>
+            ) : (
+              <ul className="@container mt-5 -mx-3 space-y-0.5">
+                {rows.map((row) => (
+                  <Row
+                    key={row.team.teamId}
+                    row={row}
+                    open={row === open}
+                    onToggle={(button) => {
+                      opener.current = button;
+                      setOpenId(row === open ? null : row.team.teamId);
                     }}
-                    onChange={(e) => toggle(rows.map((r) => r.project.teamId), e.target.checked)}
                   />
-                </th>
-                <th scope="col">Team</th>
-                <th scope="col">Group</th>
-                <th scope="col" className="pl-6">Judges</th>
-                <th scope="col" className="pr-3 text-right">Average /{MAX_TOTAL}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ project, judges }) => {
-                const average = averages.get(project.teamId);
-                return (
-                  <tr key={project.teamId} className={cn("relative *:py-3 *:align-middle hover:bg-panel", selected.has(project.teamId) && "bg-panel")}>
-                    <td className="relative pl-3">
-                      {judges.some(({ score }) => score && fresh.has(scoreKey(score))) && <Flash />}
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${project.teamName}`}
-                        className="relative block size-4"
-                        checked={selected.has(project.teamId)}
-                        onChange={(e) => toggle([project.teamId], e.target.checked)}
-                      />
-                    </td>
-                    <td className="relative pr-6">
-                      <span className="block truncate">{project.teamName}</span>
-                      <span className="block truncate text-[13px] text-ink-2">
-                        {project.title}
-                        {project.theme !== themeOf.get(project.groupId) && (
-                          <span className="text-ink-3">, {project.theme ? THEME_SHORT_LABELS[project.theme] : "no theme chosen"}</span>
-                        )}
-                      </span>
-                    </td>
-                    <td className="relative">
-                      <select
-                        aria-label={`Group for ${project.teamName}`}
-                        value={project.groupId ?? ""}
-                        disabled={busy}
-                        onChange={(e) => void assign([project.teamId], e.target.value)}
-                        className={cn(fieldClass, "w-full px-2")}
-                      >
-                        {!project.groupId && <option value="">No group</option>}
-                        {board.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                      </select>
-                    </td>
-                    <td className="relative pl-6">
-                      <div className="flex items-center gap-3">
-                        <JudgeNames judges={judges} />
-                        <Button variant="quiet" className="-my-1 ml-auto px-2.5" aria-label={`Change judges for ${project.teamName}`} onClick={() => setEditing(project.teamId)}>
-                          Change
-                        </Button>
-                      </div>
-                    </td>
-                    <td className="relative pr-3 text-right tabular-nums">
-                      {average === undefined ? <span className="text-ink-3">-</span> : points(average)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
 
-      {picked.length > 0 && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void assign(picked, String(new FormData(e.currentTarget).get("group")));
-          }}
-          className="sticky bottom-6 mx-auto mt-6 flex w-fit max-w-full flex-wrap items-center gap-3 rounded-lg border border-control bg-raised py-2.5 pr-2.5 pl-5 shadow-[0_16px_40px_rgb(6_4_2/0.6)] animate-rise"
+      <aside
+        id="judge-pane"
+        aria-label="Judges and their load"
+        className={cn(
+          "flex flex-col rounded-lg border bg-panel transition-colors duration-300 max-lg:mt-10",
+          "lg:sticky lg:top-20 lg:max-h-[calc(var(--screen)-7rem)] xl:top-8 xl:max-h-[calc(var(--screen)-4rem)]",
+          open ? "border-control max-lg:sticky max-lg:bottom-3 max-lg:z-10 max-lg:max-h-[55dvh] max-lg:shadow-[0_16px_40px_rgb(6_4_2/0.6)]" : "border-line"
+        )}
+      >
+        {open ? (
+          <Allocate key={open.team.teamId} board={board} row={open} act={act} onDone={close} />
+        ) : (
+          <Loads board={board} selected={filteredJudge?.id ?? null} onSelect={setJudgeId} onAdd={() => setDialog("judge")} />
+        )}
+      </aside>
+
+      {dialog === "judge" && <PersonDialog act={act} person={NEW_PERSON} title="Add a judge" onClose={() => setDialog(null)} />}
+      {dialog === "fill" && (
+        <Confirm
+          title={`Auto-fill ${plural(short.length, "submission")}?`}
+          action="Auto-fill"
+          onConfirm={() => act({ type: "fill" })}
+          onClose={() => setDialog(null)}
         >
-          <p className="mr-2 tabular-nums">{plural(picked.length, "team")} selected</p>
-          <select name="group" aria-label="Group for the selected teams" className={cn(fieldClass, "w-48 border-control")}>
-            {board.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
-          <Button type="submit" variant="primary" disabled={busy || board.groups.length === 0}>{busy ? "Assigning" : "Assign to group"}</Button>
-          <Button variant="quiet" onClick={() => setSelected(new Set())} className="px-2.5 hover:bg-line">Clear</Button>
-        </form>
+          Every submitted project gets judges until it has {MIN_JUDGES}, starting with whoever has the fewest. Judges you picked stay, and
+          people with the Admin role are skipped. You can change any of them afterwards.
+        </Confirm>
       )}
+    </div>
+  );
+}
 
-      {editingRow && <TeamJudges key={editing} board={board} row={editingRow} act={act} onClose={() => setEditing(null)} />}
+function Row({ row: { team, project, judges }, open, onToggle }: { row: TeamRow; open: boolean; onToggle: (button: HTMLButtonElement) => void }) {
+  return (
+    <li
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 rounded-md px-3 py-3 transition-colors",
+        "@3xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_auto]",
+        open ? "bg-raised" : "hover:bg-panel"
+      )}
+    >
+      <div className="min-w-0">
+        <p className="flex items-center gap-2">
+          {project ? (
+            <CheckCircle size={16} weight="fill" aria-hidden className="shrink-0 text-ink-2" />
+          ) : (
+            <CircleDashed size={16} aria-hidden className="shrink-0 text-ink-3" />
+          )}
+          <span className={cn("truncate", !project && "text-ink-2")}>{team.teamName}</span>
+        </p>
+        <p className={cn("flex gap-3 pl-6 text-[13px]", project ? "text-ink-2" : "text-ink-3")}>
+          <span className="truncate">{project ? project.title : `Not submitted, led by ${team.leaderName}`}</span>
+          {project && (
+            <span className="ml-auto shrink-0 text-ink-3 tabular-nums">
+              <span className="sr-only">Submitted </span>
+              <time dateTime={project.submittedAt} suppressHydrationWarning>{when(project.submittedAt)}</time>
+            </span>
+          )}
+        </p>
+      </div>
+      <ul aria-label="Judges" className="col-start-1 flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 pl-6 text-[13px] @3xl:col-start-2 @3xl:pl-0 @3xl:row-start-1">
+        {judges.map(({ judge, score }) => (
+          <li key={judge.id} className={cn("flex items-center gap-1.5", score ? "text-ink" : "text-ink-2")}>
+            {judge.name}
+            {score && <Check size={12} weight="bold" aria-label="has scored" className="text-spice" />}
+          </li>
+        ))}
+        {judges.length < MIN_JUDGES && (
+          <li className={project ? "text-alert" : "text-ink-3"}>{judges.length === 0 ? "No judges yet" : `${MIN_JUDGES - judges.length} more needed`}</li>
+        )}
+      </ul>
+      <Button
+        variant={open || (project && judges.length === 0) ? "outline" : "quiet"}
+        aria-expanded={open}
+        aria-controls="judge-pane"
+        onClick={(e) => onToggle(e.currentTarget)}
+        className="col-start-2 row-span-2 row-start-1 w-34 @3xl:col-start-3 @3xl:row-span-1"
+      >
+        {open ? "Done" : judges.length === 0 ? "Allocate judges" : "Change judges"}
+        <span className="sr-only"> for {team.teamName}</span>
+      </Button>
+    </li>
+  );
+}
+
+const PaneHeader = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex shrink-0 items-start justify-between gap-3 py-3.5 pr-3 pl-5">{children}</div>
+);
+const paneList = "min-h-0 overflow-y-auto px-2 pb-2";
+const paneRow = "flex w-full items-start gap-3 rounded-md px-3 py-2 text-left transition-colors";
+
+/** One block per team, filled once it is scored and faint until it is submitted: the row's length is the judge's load. */
+function LoadLine({ load, note }: { load: JudgeLoad; note?: React.ReactNode }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="truncate">{load.judge.name}</span>
+        <span className="shrink-0 text-[13px] text-ink-2 tabular-nums">{plural(load.teams.length, "team")}</span>
+      </span>
+      <span className="mt-1 flex min-h-5 items-center justify-between gap-3 text-[13px] text-ink-3 tabular-nums">
+        <Blocks items={load.teams.map((t) => ({ id: t.teamId, label: t.teamName, done: t.scored, waiting: !t.submitted }))} />
+        <span className="ml-auto shrink-0">{note || (load.teams.length > 0 && `${load.scored} scored`)}</span>
+      </span>
+    </span>
+  );
+}
+
+/** Every judge's load. Choosing one shows only their teams. */
+function Loads({ board, selected, onSelect, onAdd }: { board: Board; selected: string | null; onSelect: (judgeId: string | null) => void; onAdd: () => void }) {
+  const loads = buildLoads(board).filter((l) => l.judge.isActive);
+  return (
+    <>
+      <PaneHeader>
+        <h2 className="pt-1 text-lg font-medium">Judges</h2>
+        <Button variant="quiet" onClick={onAdd} className="px-2.5">
+          <Plus size={14} aria-hidden />
+          Add judge
+        </Button>
+      </PaneHeader>
+      {loads.length === 0 ? (
+        <p className="px-5 pb-5 text-pretty text-ink-2">Nobody yet. Add judges here, then allocate them to teams.</p>
+      ) : (
+        <ul className={paneList}>
+          {loads.map((load) => {
+            const on = load.judge.id === selected;
+            return (
+              <li key={load.judge.id}>
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  title={on ? "Show every team" : `Show only ${load.judge.name}'s teams`}
+                  onClick={() => onSelect(on ? null : load.judge.id)}
+                  className={cn(paneRow, on ? "bg-raised" : "hover:bg-raised")}
+                >
+                  <LoadLine load={load} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }
 
-function JudgeNames({ judges }: { judges: TeamRow["judges"] }) {
-  if (judges.length === 0) return <span className="text-alert">No judges</span>;
-  return (
-    <ul className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 text-[13px]">
-      {judges.map(({ judge, score }) => (
-        <li key={judge.id} className={cn("flex items-center gap-1.5", score ? "text-ink" : "text-ink-2")}>
-          {judge.name}
-          {score && <Check size={12} weight="bold" aria-label="scored" className="text-spice" />}
-        </li>
-      ))}
-      {judges.length < MIN_JUDGES && <li className="text-alert">{MIN_JUDGES - judges.length} more needed</li>}
-    </ul>
-  );
-}
-
-/** Choose the exact judges of one team, from its group or any other. */
-function TeamJudges({ board, row, act, onClose }: { board: Board; row: TeamRow; act: Act; onClose: () => void }) {
-  const [chosen, setChosen] = useState(row.judges.map((j) => j.judge.id));
-  const [busy, setBusy] = useState(false);
+/** The same judges as tick boxes for one team. Each tick is saved straight away. */
+function Allocate({ board, row, act, onDone }: { board: Board; row: TeamRow; act: Act; onDone: () => void }) {
+  const [pending, setPending] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [error, setError] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
 
-  const scored = new Set(row.judges.filter((j) => j.score).map((j) => j.judge.id));
-  const load = new Map(buildLoads(board).map((l) => [l.judge.id, l.teams.length]));
-  const groups = buildGroups(board)
-    .map((g) => ({ id: g.group.id, name: g.group.name, judges: g.judges.map((l) => l.judge) }))
-    .sort((a, b) => Number(b.id === row.project.groupId) - Number(a.id === row.project.groupId));
-  const listed = new Set(groups.flatMap((g) => g.judges.map((j) => j.id)));
-  // Also judges without a group, and removed judges whose score still counts for this team.
-  const others = board.judges.filter((j) => !listed.has(j.id) && (j.isActive || scored.has(j.id)));
+  const { teamId, teamName } = row.team;
+  const allocated = new Map(row.judges.map(({ judge, score }) => [judge.id, Boolean(score)]));
+  const isOn = (id: string) => pending.get(id) ?? allocated.has(id);
+  // A removed judge whose score still counts takes one of the places.
+  const loads = buildLoads(board).filter((l) => l.judge.isActive || allocated.has(l.judge.id));
+  const count = loads.filter((l) => isOn(l.judge.id)).length;
 
-  async function save() {
-    setBusy(true);
-    const failure = await act({ type: "setTeamJudges", teamId: row.project.teamId, judgeIds: chosen });
-    setBusy(false);
-    if (failure) setError(failure);
-    else onClose();
+  async function toggle(judgeId: string, on: boolean) {
+    setPending((now) => new Map(now).set(judgeId, on));
+    setError(await act({ type: "allocate", teamId, judgeId, on }));
+    setPending((now) => new Map([...now].filter(([id]) => id !== judgeId)));
   }
 
   return (
-    <Dialog title={`Judges for ${row.project.teamName}`} onClose={onClose}>
-      <p className="mt-2 text-ink-2">Pick {MIN_JUDGES} or {MAX_JUDGES}. The result is the average of their scores.</p>
-      <div className="-mx-2 mt-5 max-h-[46dvh] space-y-5 overflow-y-auto px-2">
-        {[...groups, { id: "others", name: "Not in a group", judges: others }].map(({ id, name, judges }) =>
-          judges.length === 0 ? null : (
-            <fieldset key={id}>
-              <legend className="text-[13px] text-ink-3">{name}</legend>
-              <div className="mt-1.5">
-                {judges.map((judge) => {
-                  const on = chosen.includes(judge.id);
-                  const locked = scored.has(judge.id);
-                  const full = !on && chosen.length >= MAX_JUDGES;
-                  return (
-                    <label
-                      key={judge.id}
-                      className={cn(
-                        "-mx-2 flex min-h-9 items-center gap-3 rounded-md px-2 transition-colors",
-                        locked || full ? "text-ink-3" : "cursor-pointer hover:bg-raised"
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={on}
-                        disabled={locked || full}
-                        onChange={() => setChosen(on ? chosen.filter((c) => c !== judge.id) : [...chosen, judge.id])}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{judge.name}</span>
-                      {locked ? (
-                        <span className="flex items-center gap-1.5 text-[13px]"><LockSimple size={13} aria-hidden /> Already scored</span>
-                      ) : (
-                        <span className="text-[13px] text-ink-3 tabular-nums">{plural(load.get(judge.id) ?? 0, "team")}</span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          )
-        )}
-      </div>
-      {error && <p role="alert" className="mt-3 text-alert">{error}</p>}
-      <div className="mt-6 flex items-center gap-2">
-        <p role="status" className={cn("mr-auto text-[13px] tabular-nums", chosen.length < MIN_JUDGES ? "text-alert" : "text-ink-2")}>
-          {chosen.length} of {MAX_JUDGES} chosen
-        </p>
-        <Button variant="quiet" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={busy || chosen.length === 0} onClick={save}>{busy ? "Saving" : "Save judges"}</Button>
-      </div>
-    </Dialog>
+    <>
+      <PaneHeader>
+        <div className="min-w-0 pt-1">
+          <h2 ref={heading} tabIndex={-1} className="text-lg leading-snug font-medium text-pretty outline-none">Judges for {teamName}</h2>
+          <p role="status" className={cn("mt-0.5 text-[13px] tabular-nums", count < MIN_JUDGES ? "text-alert" : "text-ink-2")}>
+            {count} of {MAX_JUDGES} allocated
+          </p>
+        </div>
+        <Button variant="primary" onClick={onDone}>Done</Button>
+      </PaneHeader>
+      {error && <Alert className="mx-3 mb-3 shrink-0">{error}</Alert>}
+      {loads.length === 0 ? (
+        <p className="px-5 pb-5 text-pretty text-ink-2">There are no judges yet. Press Done, then Add judge.</p>
+      ) : (
+        <ul className={paneList}>
+          {loads.map((load) => {
+            const { id } = load.judge;
+            const on = isOn(id);
+            const locked = allocated.get(id) === true;
+            const disabled = locked || pending.has(id) || (!on && count >= MAX_JUDGES);
+            return (
+              <li key={id}>
+                <label className={cn(paneRow, disabled ? "text-ink-3" : "cursor-pointer hover:bg-raised", locked && "text-ink")}>
+                  <input type="checkbox" className="mt-0.5 size-4 shrink-0" checked={on} disabled={disabled} onChange={() => void toggle(id, !on)} />
+                  <LoadLine
+                    load={load}
+                    note={locked && <span className="flex items-center gap-1.5"><LockSimple size={13} aria-hidden /> Scored this one</span>}
+                  />
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
   );
 }

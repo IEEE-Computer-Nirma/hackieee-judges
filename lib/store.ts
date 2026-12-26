@@ -14,7 +14,7 @@ function caches() {
   if (!globals.__judging) {
     const redis = createRedis();
     globals.__judging = {
-      board: new BoardCache(() => callDb<Board>("judging_refresh"), redis),
+      board: new BoardCache(() => callDb<Board>("judging_state"), redis),
       values: new ValueCache(redis),
     };
   }

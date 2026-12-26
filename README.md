@@ -1,12 +1,14 @@
 # HackIEEE 2027 judges portal
 
-Everyone signs in with Google. Judges open a team and score it on five criteria from 0 to 5, 25 points in total. Organizers group the judges, assign teams and watch the scores come in.
+Judges sign in with Google or with a password an organizer sets. They open a team and score its video, demo and repository on five criteria from 0 to 5, 25 points in total. Organizers see who has submitted, allocate judges to each team and watch the scores come in.
+
+Teams submit on the main site on 2 and 3 January 2027 (IST). Judging is on 4 January.
 
 | Page | Who | What |
 | --- | --- | --- |
-| `/` | Everyone | Sign in with Google. Judges go on to their teams, organizers to the admin portal. |
+| `/` | Everyone | Sign in with Google or a password. Judges go on to their teams, organizers to the admin portal. |
 | `/judge/<id>` | That judge | Submission and scores on the left; GitHub, website and video on the right. Admins can look at any judge's panel, but not score for them. |
-| `/admin` | Admins | Live scores, teams, and judges with their groups and roles. |
+| `/admin` | Admins | Every software engineering team, whether it has submitted, and its judges, next to every judge's load. Live scores. Judges and their roles. |
 
 ## Try it locally
 
@@ -23,7 +25,9 @@ Open http://localhost:3000. Without keys it runs on sample data in memory, using
 
 In Supabase, open the main site's project, then SQL Editor > New query. Paste all of `supabase/judging-schema.sql` and press Run.
 
-It only adds `judging_*` and `judge_*` objects. It reads the main site's tables and never changes them. It is safe to run again, and it upgrades a database that has the first version of the portal (0 to 10 scores are halved).
+It only adds `judging_*` and `judge_*` objects. It reads the main site's tables and never changes them. It is safe to run again, and it upgrades a database that has an earlier version of the portal: groups and themes are removed, while judges, their teams and their scores stay (0 to 10 scores are halved).
+
+Run it again whenever this file changes, together with the matching deploy. If the sign-in page says the database needs an update, this is what's missing.
 
 ### 2. Keys
 
@@ -49,8 +53,9 @@ If signing in lands you on the main site instead of the portal, the address in t
 ### 5. People
 
 1. Sign in with an account that is an active admin on the main site. You land in `/admin`.
-2. Under Judges, edit the nine placeholders: real name and Google email. A judge without an email can't sign in.
-3. Send judges the link. They sign in with that account and see only their own teams.
+2. Under Judges, add each judge with their name and email, and a password if they should have one. A judge without an email can't sign in.
+3. Under Teams, allocate judges to each team.
+4. Send judges the link, and their password if you set one. They see only their own teams.
 
 ## Who gets in
 
@@ -63,13 +68,24 @@ If signing in lands you on the main site instead of the portal, the address in t
 
 Roles set here count only for this portal. They never give anyone access to the main site's admin.
 
-**To test both sides with one account:** open `/admin`, press **Join as a judge**, pick a group, then use the Admin / Judging switch. To see what someone else sees, press the eye next to their name under Judges. Remove yourself from Judges before the real judging starts.
+**To test both sides with one account:** open `/admin`, press **Join as a judge**, allocate yourself to a team, then use the Admin / Judging switch. To see what someone else sees, press the eye next to their name under Judges. Remove yourself from Judges before the real judging starts.
 
-## Groups and teams
+### Passwords
 
-- A group has up to 4 judges, and everyone in it scores all of its teams. It starts with one group of 3 per theme.
-- A new submission joins the group for its theme on its own. With several groups for one theme, it joins the one with the fewest teams.
-- Under Teams you can move one team, or tick several and assign them together. **Change** picks other judges for one team, up to 4.
+- An admin sets a judge's password when adding or editing them. It can't be shown again, only replaced. A new password signs them out everywhere.
+- Whoever sets a password can sign in as that judge, so use it for people who can't use Google.
+- These passwords belong to this portal only. Passwords from the main site don't work here.
+- After ten tries in ten minutes, password sign-in for that email waits. Google keeps working, and setting a new password ends the wait.
+- A password sign-in lasts seven days. It is signed with `SUPABASE_SERVICE_ROLE_KEY`, so changing that key signs everyone out.
+
+## Teams and judges
+
+- **Teams** lists every software engineering team, with the time it submitted or "Not submitted". Only admins see this list. Machine learning teams submit on Kaggle and aren't judged here, and a team appears once it has picked its track.
+- Press **Allocate judges** or **Change judges** next to a team. You can do this before it submits. The right side then lists every judge with their load, and each tick is saved straight away. 3 or 4 judges per team, 4 at most.
+- **Auto-fill** brings every submission up to 3 judges, always picking whoever has the fewest teams. It only adds, and skips people with the Admin role.
+- New submissions have no judges until you allocate them. A red dot next to Teams shows that some are waiting.
+- Pressing a judge on the right shows only their teams.
+- Judges see the names of teams that haven't submitted yet, and can score a team once it has.
 - A judge who has already scored a team stays on it, so no score is lost.
 - A team's result is the average of the judges who have scored it.
 - Removing a person takes away their unscored teams. Scores they gave still count.
@@ -80,7 +96,7 @@ Browsers never read data from Supabase. They ask this app, which answers from me
 
 | Data | Database is read |
 | --- | --- |
-| Board (groups, judges, teams, scores) | At most about once a minute, however many people are watching. A save updates the cache straight away. |
+| Board (judges, teams, scores) | At most about once a minute, however many people are watching. A save updates the cache straight away. |
 | A team's submission | Once per saved version, then kept for 24 hours. |
 | Repository file list | Never. GitHub is asked once per 15 minutes; file contents load from GitHub in the browser. |
 

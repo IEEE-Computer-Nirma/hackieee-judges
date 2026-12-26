@@ -1,18 +1,3 @@
-export const THEMES = ["healthcare", "sustainability", "fintech"] as const;
-export type Theme = (typeof THEMES)[number];
-
-export const THEME_LABELS: Record<Theme, string> = {
-  healthcare: "Healthcare & Accessibility",
-  sustainability: "Sustainability & CleanTech",
-  fintech: "FinTech & Market Intelligence",
-};
-
-export const THEME_SHORT_LABELS: Record<Theme, string> = {
-  healthcare: "Healthcare",
-  sustainability: "Sustainability",
-  fintech: "FinTech",
-};
-
 export const CRITERIA = [
   { key: "technology", label: "Technology", hint: "Engineering skill and code quality" },
   { key: "design", label: "Design", hint: "Aesthetics, interaction and user interface" },
@@ -31,31 +16,33 @@ export const MAX_TOTAL = CRITERIA.length * MAX_PER_CRITERION;
 export const MAX_JUDGES = 4;
 export const MIN_JUDGES = 3;
 
-export interface Group {
-  id: string;
-  name: string;
-  /** New teams with this theme go here. Null takes teams that match no other group. */
-  theme: Theme | null;
-}
+/**
+ * From the main site: teams submit on 2 and 3 January 2027, judging is on the 4th. All in IST.
+ * Shown to people, not enforced: the main site opens and closes submissions.
+ */
+export const DATES = { submitting: "2 and 3 January", deadline: "3 January, 11:59 PM IST", judging: "4 January" };
 
 export interface Judge {
   id: string;
   name: string;
-  /** The Google account they sign in with. Without one they can't sign in. */
+  /** What they sign in with, through Google or with their password. Without one they can't. */
   email: string | null;
-  groupId: string | null;
   /** May open the admin portal here. Organizers of the main site always can. */
   isAdmin: boolean;
   isActive: boolean;
+  /** When an admin last set their password, in milliseconds. Null when they only have Google. */
+  passwordSetAt: number | null;
 }
 
-/** The light version of a submission, enough for lists. */
-export interface ProjectSummary {
+export interface Team {
   teamId: string;
   teamCode: string;
   teamName: string;
-  theme: Theme | null;
-  groupId: string | null;
+  leaderName: string;
+}
+
+/** The light version of a submission, enough for lists. */
+export interface ProjectSummary extends Team {
   title: string;
   tagline: string | null;
   submittedAt: string;
@@ -63,8 +50,7 @@ export interface ProjectSummary {
 }
 
 /** Everything a team filled in, loaded when a judge opens the project. */
-export interface ProjectDetail extends Omit<ProjectSummary, "groupId"> {
-  leaderName: string;
+export interface ProjectDetail extends ProjectSummary {
   leaderUniversity: string;
   memberCount: number;
   description: string;
@@ -89,9 +75,11 @@ export interface Board {
   revision: number;
   /** Active accounts on the main site's organizer list. */
   organizers: { email: string; name: string | null }[];
-  groups: Group[];
   judges: Judge[];
+  /** SWE teams that have submitted, in the order they did. */
   projects: ProjectSummary[];
+  /** SWE teams that have not submitted yet, by name. */
+  waiting: Team[];
   assignments: Assignment[];
   scores: Score[];
 }

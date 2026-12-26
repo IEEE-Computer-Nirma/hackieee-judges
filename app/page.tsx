@@ -5,7 +5,9 @@ import { isDemo } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 
 const PROBLEMS: Record<string, string> = {
-  failed: "Google sign-in didn't finish. Try again.",
+  failed: "Sign-in didn't finish. Try again.",
+  wrong: "That email and password don't match. Try again, or ask an organizer for a new password.",
+  wait: "Too many tries. Wait 10 minutes, or continue with Google.",
   demo: "Google sign-in starts working once the Supabase keys are added. Until then, use a sample account.",
 };
 
