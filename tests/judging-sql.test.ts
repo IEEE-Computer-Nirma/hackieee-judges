@@ -79,6 +79,36 @@ describe("setup", () => {
 
 describe("upgrade from earlier versions", () => {
   it.each([
+    ["a table with other columns", "CREATE TABLE judge_scores (id INT, judge_user_id INT, score INT)", "judge_scores"],
+    ["a table with an extra column", "CREATE TABLE judge_assignments (team_id UUID, judge_id UUID, assigned_at TIMESTAMPTZ, slot INT)", "judge_assignments"],
+    ["a function", "CREATE FUNCTION judging_state() RETURNS INT LANGUAGE sql AS 'SELECT 1'", "judging_state()"],
+  ])("stops without a change when another judging system has %s of the same name", async (_, theirs, name) => {
+    const pg = await PGlite.create();
+    await pg.exec(readFileSync("dev/main-site-tables.sql", "utf8"));
+    await pg.exec(theirs);
+    const objects = async () => (await pg.query("SELECT relname FROM pg_class UNION ALL SELECT proname FROM pg_proc ORDER BY 1")).rows;
+    const before = await objects();
+    await expect(pg.exec(JUDGING_SQL)).rejects.toThrow(`already uses: ${name}`);
+    await pg.exec("ROLLBACK").catch(() => {});
+    expect(await objects()).toEqual(before);
+  });
+
+  it("leaves another judging system in the same database alone", async () => {
+    const pg = await PGlite.create();
+    await pg.exec(readFileSync("dev/main-site-tables.sql", "utf8"));
+    await pg.exec(`
+      CREATE FUNCTION judging_set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at = now(); RETURN NEW; END $$;
+      CREATE TABLE judge_users (id INT PRIMARY KEY, updated_at TIMESTAMPTZ);
+      CREATE TRIGGER trg_judge_users_updated_at BEFORE UPDATE ON judge_users FOR EACH ROW EXECUTE FUNCTION judging_set_updated_at();
+      INSERT INTO judge_users VALUES (1);`);
+    for (let run = 0; run < 2; run++) await pg.exec(JUDGING_SQL);
+    const { rows } = await pg.query("UPDATE judge_users SET id = 2 RETURNING updated_at IS NOT NULL AS touched");
+    expect(rows).toEqual([{ touched: true }]);
+    const { rows: open } = await pg.query("SELECT has_function_privilege('anon', 'judging_set_updated_at()', 'EXECUTE') AS kept");
+    expect(open).toEqual([{ kept: true }]);
+  });
+
+  it.each([
     { limits: "0 AND 10", given: [10, 7, 4, 0, 1], kept: [5, 4, 2, 0, 1] },
     { limits: "1 AND 5", given: [5, 4, 2, 1, 1], kept: [5, 4, 2, 1, 1] },
   ])("drops themes, keeps who judges what, and brings scores of $limits to 0 to 5, once", async ({ limits, given, kept }) => {
@@ -128,7 +158,7 @@ describe("upgrade from earlier versions", () => {
     await allocate(team, judge);
     const before = await score(judge, team);
     await db.pg.exec(`
-      CREATE TABLE judge_groups (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL, theme TEXT);
+      CREATE TABLE judge_groups (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL, theme TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
       CREATE TABLE judge_team_groups (team_id UUID PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE,
         group_id UUID NOT NULL REFERENCES judge_groups(id) ON DELETE CASCADE);
       ALTER TABLE judge_profiles ADD COLUMN group_id UUID REFERENCES judge_groups(id) ON DELETE SET NULL;

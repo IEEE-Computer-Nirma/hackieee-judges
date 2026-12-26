@@ -5,11 +5,59 @@
 -- (the same Supabase project as hack.ieeenirma.org).
 --
 -- Safe to run again, and it upgrades every earlier version of this portal in place.
+-- If another judging system uses the same names, it stops without changing anything.
 -- It only creates judging_* and judge_* objects. It reads the main site's tables
 -- (teams, tracks, project_submissions, admin_users) and never writes to them.
 -- ==============================================================================
 
--- 1. Start clean: earlier versions had other functions and views.
+-- 0. Stop before changing anything if a table or function with one of our names belongs to
+--    another judging system. Ours has every column in `needs`, and none outside `knows`.
+DO $$
+DECLARE
+  v_clashes TEXT;
+BEGIN
+  WITH ours (name, needs, knows) AS (VALUES
+    ('judging_settings', '{id,revision,updated_at}'::text[], '{judges_per_team}'::text[]),
+    ('judge_profiles', '{id,name,is_active,created_at}',
+      '{theme,group_id,email,is_admin,password_hash,password_set_at,login_tries,login_since}'),
+    ('judge_assignments', '{team_id,judge_id,assigned_at}', '{}'),
+    ('judge_scores', '{team_id,judge_id,technology,design,business,presentation,inspiration,total,created_at,updated_at}', '{}'),
+    ('judge_groups', '{id,name,theme,created_at}', '{}'),
+    ('judge_team_groups', '{team_id,group_id}', '{}')
+  ), found AS (
+    SELECT c.relname::text AS name, array_agg(a.attname::text) AS cols
+    FROM pg_class c
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    WHERE c.relnamespace = 'public'::regnamespace
+    GROUP BY c.oid, c.relname
+  )
+  SELECT string_agg(clash, ', ') INTO v_clashes FROM (
+    SELECT o.name AS clash FROM ours o JOIN found f USING (name)
+    WHERE NOT (f.cols @> o.needs AND f.cols <@ (o.needs || o.knows))
+    UNION ALL
+    SELECT p.proname || '()' FROM pg_proc p
+    WHERE p.pronamespace = 'public'::regnamespace
+      AND p.proname IN ('judging_board', 'judging_project', 'judging_state', 'judging_submit_score', 'judging_save_person',
+                        'judging_save_judge', 'judging_allocate', 'judging_fill', 'judging_password', 'judging_refresh')
+      AND to_regclass('public.judge_profiles') IS NULL
+  ) c;
+
+  IF v_clashes IS NOT NULL THEN
+    RAISE EXCEPTION 'STOPPED, nothing was changed. Another judging system already uses: %', v_clashes
+    USING DETAIL = (
+      SELECT COALESCE(string_agg(format('%s (%s)', t.relname, t.cols), E'\n'), 'No judging tables.') FROM (
+        SELECT c.relname, string_agg(a.attname, ', ' ORDER BY a.attnum) AS cols
+        FROM pg_class c
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v') AND c.relname ~ '^(judge|judges|judging)(_|$)'
+        GROUP BY c.oid, c.relname ORDER BY c.relname
+      ) t
+    );
+  END IF;
+END $$;
+
+-- 1. Start clean: earlier versions had other functions and views. Only this portal's own
+--    are listed, because other judging_* functions in the database belong to someone else.
 DO $$
 DECLARE
   v_name TEXT;
@@ -17,7 +65,13 @@ BEGIN
   FOR v_name IN
     SELECT p.oid::regprocedure::text
     FROM pg_proc p
-    WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'judging\_%'
+    WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY[
+      'judging_allocate', 'judging_assign_teams', 'judging_board', 'judging_bump_revision', 'judging_delete_group',
+      'judging_even_out', 'judging_fill', 'judging_find_admin', 'judging_move_team', 'judging_password',
+      'judging_pick_group', 'judging_project', 'judging_put_team', 'judging_refresh', 'judging_save_group',
+      'judging_save_judge', 'judging_save_person', 'judging_set_judge_active', 'judging_set_judges_per_team',
+      'judging_set_team_judges', 'judging_state', 'judging_submit_score', 'judging_sync_assignments'
+    ])
   LOOP
     EXECUTE format('DROP FUNCTION %s', v_name);
   END LOOP;
@@ -449,7 +503,10 @@ BEGIN
   FOR v_name IN
     SELECT p.oid::regprocedure::text
     FROM pg_proc p
-    WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'judging\_%'
+    WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY[
+      'judging_allocate', 'judging_bump_revision', 'judging_fill', 'judging_password', 'judging_project',
+      'judging_save_person', 'judging_set_judge_active', 'judging_state', 'judging_submit_score'
+    ])
   LOOP
     EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', v_name);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', v_name);
