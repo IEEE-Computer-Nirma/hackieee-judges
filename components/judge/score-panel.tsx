@@ -4,9 +4,9 @@ import { ArrowRight, Check } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { ScaleNumbers, ScoreScale } from "@/components/judge/score-scale";
 import { Button, fieldClass, RollingNumber } from "@/components/ui";
-import { useLocalValue } from "@/hooks/use-local-value";
+import { readLocal, useLocalValue } from "@/hooks/use-local-value";
 import { cn } from "@/lib/cn";
-import { CRITERIA, MAX_PER_CRITERION, MAX_TOTAL, type CriterionKey, type Score, type ScoreValues } from "@/lib/types";
+import { CRITERIA, MAX_PER_CRITERION, MAX_REVIEW, MAX_TOTAL, MIN_REVIEW, type CriterionKey, type Score, type ScoreValues } from "@/lib/types";
 import type { JudgeTeam } from "@/lib/views";
 
 type Draft = Partial<Record<CriterionKey, number>> & { review?: string };
@@ -27,7 +27,7 @@ function parseDraft(raw: string | null): Draft {
 }
 
 const savedValues = (score: Score | null): Draft =>
-  score ? { ...Object.fromEntries(CRITERIA.map(({ key }) => [key, score[key]])), review: score.review } : {};
+  score ? { ...Object.fromEntries(CRITERIA.map(({ key }) => [key, score[key]])), review: score.review ?? "" } : {};
 
 const hasAllCriteria = (values: Draft): values is ScoreValues & { review?: string } =>
   CRITERIA.every(({ key }) => values[key] !== undefined);
@@ -47,7 +47,9 @@ export function ScorePanel({
   onSave: (teamId: string, scores: ScoreValues, review: string) => Promise<string | null>;
   onOpen: (teamId: string) => void;
 }) {
-  const [rawDraft, setDraft] = useLocalValue(`judging:draft:v2:${judgeId}:${team.teamId}`);
+  // Every pick and word is kept in this browser until it is saved, so a refresh loses nothing.
+  const draftKey = `judging:draft:v2:${judgeId}:${team.teamId}`;
+  const [rawDraft, setDraft] = useLocalValue(draftKey);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,21 +60,21 @@ export function ScorePanel({
   const trimmedReview = review.trim();
 
   const left = CRITERIA.filter(({ key }) => values[key] === undefined).length;
-  const reviewMissing = trimmedReview.length === 0;
+  const reviewLeft = Math.max(0, MIN_REVIEW - trimmedReview.length);
   const changed = CRITERIA.some(({ key }) => values[key] !== saved[key]) || trimmedReview !== (saved.review ?? "");
   const total = CRITERIA.reduce((sum, { key }) => sum + (values[key] ?? 0), 0);
-  const settled = Boolean(team.score) && !changed;
-  const incomplete = left > 0 || reviewMissing;
+  const settled = Boolean(team.score) && !changed && reviewLeft === 0;
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!hasAllCriteria(values) || reviewMissing || saving) return;
+    if (!hasAllCriteria(values) || reviewLeft > 0 || saving) return;
     setSaving(true);
     setError(null);
     const failure = await onSave(team.teamId, values, trimmedReview);
     setSaving(false);
     if (failure) setError(failure);
-    else setDraft(null);
+    // Whatever was typed while this was saving stays, as the next change to save.
+    else if (readLocal(draftKey) === rawDraft) setDraft(null);
   }
 
   const status =
@@ -85,8 +87,8 @@ export function ScorePanel({
           ? "Saved"
           : left > 0
             ? `${left} left`
-            : reviewMissing
-              ? "Write a review to save"
+            : reviewLeft > 0
+              ? trimmedReview ? `${reviewLeft} more characters in the review` : "Write a review to save"
               : "Ready to save");
 
   return (
@@ -107,27 +109,28 @@ export function ScorePanel({
         />
       ))}
 
-      <label className="mt-2 block border-t border-line pt-2.5 text-[13px] text-ink-2 short:mt-1 short:pt-2">
-        <span>
+      {/* One line until there is something in it, then as tall as the text: the submission above keeps its room. */}
+      <label className="mt-2 flex items-start gap-x-4 border-t border-line pt-2.5 short:mt-1 short:pt-2">
+        <span className="pt-1.5">
           Review {!readOnly && <span className="text-alert" aria-hidden>*</span>}
         </span>
         <textarea
           name="review"
           required
           rows={2}
-          maxLength={4000}
-          disabled={readOnly}
+          maxLength={MAX_REVIEW}
+          readOnly={readOnly}
           value={review}
-          placeholder={readOnly ? "No review" : "Write a short review (required)"}
+          placeholder={readOnly ? "No review" : "What works, and what doesn't"}
           onChange={(e) => {
             setError(null);
             setDraft(JSON.stringify({ ...parseDraft(rawDraft), review: e.target.value }));
           }}
-          className={cn(fieldClass, "mt-1.5 block h-auto min-h-[54px] w-full resize-y py-2 text-sm leading-snug")}
+          className={cn(fieldClass, "field-sizing-content h-auto max-h-32 min-h-9 min-w-0 flex-1 resize-none py-2 text-sm leading-snug")}
         />
       </label>
 
-      <div className="mt-2 flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 pt-1 short:mt-1">
+      <div className="mt-2 flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
         <p className="flex items-baseline gap-1">
           <span className="sr-only">Total</span>
           <RollingNumber value={total} className="text-[26px] font-medium" />
@@ -143,7 +146,7 @@ export function ScorePanel({
             <ArrowRight size={16} aria-hidden className="transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
           </Button>
         ) : (
-          <Button key="save" type="submit" variant="primary" disabled={incomplete || saving || settled}>
+          <Button key="save" type="submit" variant="primary" disabled={left > 0 || reviewLeft > 0 || saving || settled}>
             {saving ? "Saving" : settled ? "Saved" : team.score ? "Update scores" : "Save scores"}
           </Button>
         )}

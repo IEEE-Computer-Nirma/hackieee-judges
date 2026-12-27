@@ -1,27 +1,34 @@
-import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * The portal's own passwords. An admin sets one next to a judge's email; it opens this portal
- * and nothing on the main site. Only the hash is stored, so nobody can read a password back.
+ * The portal's own passwords. An admin gives one to each judge and can look it up again, so it is
+ * encrypted, not hashed: this server can read it, the database on its own can't. It opens this
+ * portal and nothing on the main site.
  */
+const keyFrom = (secret: string) => Buffer.from(hkdfSync("sha256", secret, "", "judging-password", 32));
 
-// One of OWASP's recommended settings: 32 MB of memory per try.
-const COST = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-
-const derive = (password: string, salt: Buffer) =>
-  new Promise<Buffer>((resolve, reject) =>
-    scrypt(password.normalize("NFKC"), salt, 32, COST, (error, key) => (error ? reject(error) : resolve(key)))
-  );
-
-export async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16);
-  return [salt, await derive(password, salt)].map((part) => part.toString("base64url")).join(".");
+export function encryptPassword(password: string, secret: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", keyFrom(secret), iv);
+  const body = Buffer.concat([cipher.update(password, "utf8"), cipher.final()]);
+  return [iv, body, cipher.getAuthTag()].map((part) => part.toString("base64url")).join(".");
 }
 
-export async function checkPassword(password: string, stored: string): Promise<boolean> {
-  const [salt, key] = stored.split(".").map((part) => Buffer.from(part, "base64url"));
-  return timingSafeEqual(await derive(password, salt), key);
+/** Null when the server's key has changed since. An admin then sets the password again. */
+export function decryptPassword(stored: string, secret: string): string | null {
+  try {
+    const [iv, body, tag] = stored.split(".").map((part) => Buffer.from(part, "base64url"));
+    const decipher = createDecipheriv("aes-256-gcm", keyFrom(secret), iv, { authTagLength: 16 });
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }
+
+/** A space picked up while copying doesn't count. */
+const digest = (password: string) => createHash("sha256").update(password.normalize("NFKC").trim()).digest();
+export const samePassword = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 
 export interface Session {
   judgeId: string;

@@ -4,7 +4,7 @@ import type { CachedBoard } from "@/lib/cache";
 import { AppError } from "@/lib/errors";
 import { handle, readBody, reply, requireId } from "@/lib/http";
 import { getBoard, writeBoard } from "@/lib/store";
-import { MAX_PER_CRITERION } from "@/lib/types";
+import { MAX_PER_CRITERION, MAX_REVIEW, MIN_REVIEW } from "@/lib/types";
 import { buildJudgeView } from "@/lib/views";
 
 type Context = RouteContext<"/api/judge/[judgeId]">;
@@ -17,7 +17,7 @@ const scoreSchema = z.object({
     { technology: points, design: points, business: points, presentation: points, inspiration: points },
     SCORE_RULE
   ),
-  review: z.string().trim().min(1, "Write a review before saving.").max(4000, "Review is too long."),
+  review: z.string().trim().min(MIN_REVIEW, `Write a review of at least ${MIN_REVIEW} characters.`).max(MAX_REVIEW, "Review is too long."),
 });
 
 function view(request: Request, { board, etag }: CachedBoard, judgeId: string) {

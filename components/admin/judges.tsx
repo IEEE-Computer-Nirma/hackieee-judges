@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { Act } from "@/components/admin/portal";
 import { Dialog } from "@/components/dialog";
 import { Alert, Button, buttonClass, fieldClass, plural } from "@/components/ui";
+import { useRemote } from "@/hooks/use-remote";
 import { cn } from "@/lib/cn";
 import type { Board, Person } from "@/lib/types";
 import { buildLoads, type JudgeLoad } from "@/lib/views";
@@ -15,11 +16,16 @@ interface PersonFields {
   name: string;
   email: string;
   isAdmin: boolean;
+  passwordSetAt: number | null;
 }
 
 type Open = { kind: "person"; person: PersonFields } | { kind: "remove"; load: JudgeLoad } | null;
 
-export const NEW_PERSON: PersonFields = { id: null, name: "", email: "", isAdmin: false };
+export const NEW_PERSON: PersonFields = { id: null, name: "", email: "", isAdmin: false, passwordSetAt: null };
+
+/** Loads the password an admin gave this person. A new one has another address, so it is never an old copy. */
+const usePassword = ({ id, passwordSetAt }: Pick<PersonFields, "id" | "passwordSetAt">, wanted = true) =>
+  useRemote<{ password: string | null }>(wanted && id && passwordSetAt ? `/api/admin/password/${id}?v=${passwordSetAt}` : null);
 
 /** Who can sign in, and which portal they open. */
 export function Judges({ board, act, me }: { board: Board; act: Act; me: Person }) {
@@ -52,10 +58,10 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
           <p className="border-t border-line pt-4 text-ink-2">Nobody yet. Add the first judge with their name and email.</p>
         ) : (
           <div className="@container -mx-3">
-            <div aria-hidden className={cn("hidden gap-x-4 px-3 py-1.5 text-[13px] text-ink-3 @3xl:grid", COLUMNS)}>
+            <div aria-hidden className={cn("hidden gap-x-4 px-3 py-1.5 text-[13px] text-ink-3 @4xl:grid", COLUMNS)}>
               <span>Name</span>
               <span>Email</span>
-              <span>Signs in with</span>
+              <span>Password</span>
               <span>Teams</span>
               <span className="pl-3">Role</span>
             </div>
@@ -120,7 +126,7 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
   );
 }
 
-const COLUMNS = "@3xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_8.5rem_7rem_6.5rem_6.75rem]";
+const COLUMNS = "@4xl:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_12rem_7rem_6.5rem_6.75rem]";
 
 const IconButton = ({ label, ...props }: { label: string } & React.ComponentProps<"button">) => (
   <Button variant="quiet" className="w-9 px-0" aria-label={label} title={label} {...props} />
@@ -129,7 +135,7 @@ const IconButton = ({ label, ...props }: { label: string } & React.ComponentProp
 function PersonRow({ load, act, me, onOpen }: { load: JudgeLoad; act: Act; me: Person; onOpen: (open: Open) => void }) {
   const { judge } = load;
   const [busy, setBusy] = useState(false);
-  const person: PersonFields = { id: judge.id, name: judge.name, email: judge.email ?? "", isAdmin: judge.isAdmin };
+  const person: PersonFields = { id: judge.id, name: judge.name, email: judge.email ?? "", isAdmin: judge.isAdmin, passwordSetAt: judge.passwordSetAt };
 
   async function setRole(isAdmin: boolean) {
     setBusy(true);
@@ -150,7 +156,7 @@ function PersonRow({ load, act, me, onOpen }: { load: JudgeLoad; act: Act; me: P
           Add an email so they can sign in
         </button>
       )}
-      <p>{!judge.email ? "Can't sign in yet" : judge.passwordSetAt ? "Google or password" : "Google"}</p>
+      {judge.email && judge.passwordSetAt ? <Password person={person} /> : <p>{judge.email ? "None, Google only" : "Can't sign in yet"}</p>}
       <p className="tabular-nums">{load.teams.length === 0 ? "No teams" : `${load.scored} of ${load.teams.length} scored`}</p>
       <select
         aria-label={`Role of ${judge.name}`}
@@ -170,6 +176,32 @@ function PersonRow({ load, act, me, onOpen }: { load: JudgeLoad; act: Act; me: P
         <IconButton label={`Remove ${judge.name}`} onClick={() => onOpen({ kind: "remove", load })}><Trash size={16} /></IconButton>
       </div>
     </li>
+  );
+}
+
+/** Hidden until an admin asks for it. One click on the password selects all of it. */
+function Password({ person }: { person: PersonFields }) {
+  const [shown, setShown] = useState(false);
+  const { data, error, retry } = usePassword(person, shown);
+  return (
+    <p className="flex min-w-0 items-center gap-2.5">
+      {data?.password ? (
+        <code title={data.password} className="truncate font-mono text-ink select-all">{data.password}</code>
+      ) : (
+        <span className="truncate">{!shown ? "••••••••" : data ? "Set it again" : (error ?? "Loading")}</span>
+      )}
+      <button
+        type="button"
+        aria-label={`${shown ? "Hide" : "Show"} the password of ${person.name}`}
+        className="shrink-0 text-sand underline-offset-4 hover:underline"
+        onClick={() => {
+          if (error) retry();
+          setShown(!shown);
+        }}
+      >
+        {shown ? "Hide" : "Show"}
+      </button>
+    </p>
   );
 }
 
@@ -225,34 +257,41 @@ const Field = ({ label, help, children }: { label: string; help?: string; childr
 );
 
 export function PersonDialog({ act, person, title, onClose }: { act: Act; person: PersonFields; title: string; onClose: () => void }) {
+  const { data, error } = usePassword(person);
+  const current = data?.password ?? "";
+  const loading = person.passwordSetAt !== null && !data && !error;
+  // A new judge gets both. An organizer who joins as a judge already has Google.
+  const isNew = !person.id && !person.email;
   return (
     <FormDialog
       title={title}
       submit={person.id ? "Save changes" : "Add judge"}
       onClose={onClose}
-      onSubmit={(form) =>
-        act({
+      onSubmit={(form) => {
+        const password = String(form.get("password") ?? "");
+        return act({
           type: "savePerson",
           judgeId: person.id,
           name: String(form.get("name")),
           email: String(form.get("email")).trim(),
           isAdmin: form.get("role") === "admin",
-          password: String(form.get("password")),
-        })
-      }
+          // Sent only when it changed, because a new password signs them out.
+          password: password === current ? "" : password,
+        });
+      }}
     >
       <Field label="Name">
         <input name="name" defaultValue={person.name} required minLength={2} maxLength={80} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
       </Field>
       <Field label="Email">
-        <input name="email" type="email" defaultValue={person.email} data-focus={(person.name && !person.email) || undefined} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
+        <input name="email" type="email" required={isNew} defaultValue={person.email} data-focus={(person.name && !person.email) || undefined} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
       </Field>
       <Field
-        label={person.id ? "New password" : "Password"}
-        help={`At least 8 characters. Can't be shown again.${person.id ? " Leave empty to keep current." : ""}`}
+        label="Password"
+        help="At least 8 characters. Admins can look it up here, judges can't change it."
       >
         {/* Plain text, so the admin can read what they are about to pass on. */}
-        <input name="password" minLength={8} maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} className={cn(fieldClass, "h-10 w-full font-mono text-[13px]")} />
+        <input key={current} name="password" defaultValue={current} disabled={loading} required={isNew || person.passwordSetAt !== null} minLength={8} maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} className={cn(fieldClass, "h-10 w-full font-mono text-[13px]")} />
       </Field>
       <Field label="Role">
         <select name="role" defaultValue={person.isAdmin ? "admin" : "judge"} className={cn(fieldClass, "h-10 w-full")}>

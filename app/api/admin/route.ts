@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, serverSecret } from "@/lib/auth";
 import type { CachedBoard } from "@/lib/cache";
 import { handle, readBody, reply } from "@/lib/http";
-import { hashPassword } from "@/lib/password";
+import { encryptPassword } from "@/lib/password";
 import { getBoard, writeBoard } from "@/lib/store";
 import type { Person } from "@/lib/types";
 import { findPerson, type AdminView } from "@/lib/views";
@@ -40,7 +40,7 @@ async function run(action: AdminAction) {
     case "savePerson":
       return writeBoard("judging_save_person", {
         p_judge_id: action.judgeId, p_name: action.name, p_email: action.email, p_is_admin: action.isAdmin,
-        p_password_hash: action.password ? await hashPassword(action.password) : null,
+        p_password: action.password ? encryptPassword(action.password, serverSecret()) : null,
       });
     case "setJudgeActive":
       return writeBoard("judging_set_judge_active", { p_judge_id: action.judgeId, p_active: action.active });

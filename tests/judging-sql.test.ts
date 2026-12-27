@@ -14,8 +14,8 @@ const addTeams = async (n: number) => {
   for (let i = 0; i < n; i++) ids.push(await db.addTeam());
   return ids;
 };
-const addJudge = async (name: string, email = "", isAdmin = false, passwordHash: string | null = null) =>
-  (await db.call("judging_save_person", null, name, email, isAdmin, passwordHash)).judges.at(-1)!.id;
+const addJudge = async (name: string, email = "", isAdmin = false, password: string | null = null) =>
+  (await db.call("judging_save_person", null, name, email, isAdmin, password)).judges.at(-1)!.id;
 const addJudges = async (n: number) => {
   const ids: string[] = [];
   for (let i = 1; i <= n; i++) ids.push(await addJudge(`Judge ${i}`));
@@ -148,6 +148,7 @@ describe("upgrade from earlier versions", () => {
     expect(board.judges.map((j) => j.name).sort()).toEqual([1, 2, 3, 4, 5].map((n) => `Judge ${n}`));
     const { technology, design, business, presentation, inspiration } = board.scores[0];
     expect([technology, design, business, presentation, inspiration]).toEqual(kept);
+    expect(board.scores[0].review).toBeNull();
     expect((await pg.query("SELECT to_regclass('judge_scores') AS old")).rows).toEqual([{ old: null }]);
     await expect(pg.exec("UPDATE judge_assignments SET design = 6")).rejects.toThrow("judge_assignments_design_check");
     await expect(pg.exec("UPDATE judge_assignments SET design = NULL")).rejects.toThrow("judge_assignments_all_or_none");
@@ -167,6 +168,9 @@ describe("upgrade from earlier versions", () => {
       INSERT INTO judge_groups (name, theme) VALUES ('Healthcare', 'healthcare');
       INSERT INTO judge_team_groups SELECT t.id, g.id FROM teams t, judge_groups g;
       INSERT INTO judge_profiles (name, group_id) SELECT 'Healthcare judge 1', id FROM judge_groups;
+      -- A hashed password can't be looked up, so it counts as none.
+      ALTER TABLE judge_profiles ADD COLUMN password_hash TEXT;
+      UPDATE judge_profiles SET password_hash = 'hash', password_set_at = now() WHERE name = 'Meera Iyer';
       CREATE FUNCTION judging_refresh() RETURNS JSONB LANGUAGE sql AS 'SELECT NULL::jsonb';`);
     await db.pg.exec(JUDGING_SQL);
     expect(await state()).toEqual(before);
@@ -300,19 +304,20 @@ describe("people", () => {
 });
 
 describe("passwords", () => {
-  const login = async (email: string) => (await db.call("judging_password", email)) as unknown as { judgeId: string; setAt: number; hash: string | null } | null;
+  const login = async (email: string) => (await db.call("judging_password", email)) as unknown as { judgeId: string; setAt: number; password: string | null } | null;
 
-  it("keeps, replaces and never shows the hash", async () => {
-    const id = await addJudge("Meera Iyer", "meera@example.com", false, "hash-1");
+  it("keeps and replaces one, and never puts it on the board", async () => {
+    const id = await addJudge("Meera Iyer", "meera@example.com", false, "locked-1");
     const before = await state();
     expect(before.judges[0].passwordSetAt).toBeGreaterThan(0);
-    expect(JSON.stringify(before)).not.toContain("hash-1");
-    expect(await login(" Meera@Example.com ")).toEqual({ judgeId: id, setAt: before.judges[0].passwordSetAt, hash: "hash-1" });
+    expect(JSON.stringify(before)).not.toContain("locked-1");
+    expect(await login(" Meera@Example.com ")).toEqual({ judgeId: id, setAt: before.judges[0].passwordSetAt, password: "locked-1" });
+    expect(await db.call("judging_read_password", id)).toBe("locked-1");
 
     await db.call("judging_save_person", id, "Meera I", "meera@example.com", false, null);
-    expect((await login("meera@example.com"))?.hash).toBe("hash-1");
-    const after = await db.call("judging_save_person", id, "Meera I", "meera@example.com", false, "hash-2");
-    expect((await login("meera@example.com"))?.hash).toBe("hash-2");
+    expect((await login("meera@example.com"))?.password).toBe("locked-1");
+    const after = await db.call("judging_save_person", id, "Meera I", "meera@example.com", false, "locked-2");
+    expect((await login("meera@example.com"))?.password).toBe("locked-2");
     expect(after.judges[0].passwordSetAt).not.toBe(before.judges[0].passwordSetAt);
   });
 
@@ -320,16 +325,16 @@ describe("passwords", () => {
     await addJudge("Google only", "google@example.com");
     expect(await login("google@example.com")).toBeNull();
     expect(await login("stranger@example.com")).toBeNull();
-    const id = await addJudge("Meera Iyer", "meera@example.com", false, "hash");
-    for (let i = 0; i < 10; i++) expect((await login("meera@example.com"))?.hash).toBe("hash");
-    expect((await login("meera@example.com"))?.hash).toBeNull();
+    const id = await addJudge("Meera Iyer", "meera@example.com", false, "locked");
+    for (let i = 0; i < 10; i++) expect((await login("meera@example.com"))?.password).toBe("locked");
+    expect((await login("meera@example.com"))?.password).toBeNull();
     await db.pg.exec("UPDATE judge_profiles SET login_since = login_since - interval '11 minutes'");
-    expect((await login("meera@example.com"))?.hash).toBe("hash");
+    expect((await login("meera@example.com"))?.password).toBe("locked");
 
     // A new password lets them in at once.
     for (let i = 0; i < 10; i++) await login("meera@example.com");
     await db.call("judging_save_person", id, "Meera Iyer", "meera@example.com", false, "new");
-    expect((await login("meera@example.com"))?.hash).toBe("new");
+    expect((await login("meera@example.com"))?.password).toBe("new");
     await db.call("judging_set_judge_active", id, false);
     expect(await login("meera@example.com")).toBeNull();
   });

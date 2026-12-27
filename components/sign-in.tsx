@@ -7,10 +7,13 @@ import { cn } from "@/lib/cn";
 export function SignIn({
   problem,
   unknownEmail,
+  samples,
 }: {
   problem: string | null;
   /** Signed in, but on neither list. */
   unknownEmail: string | null;
+  /** Only on sample data, under `next dev` without keys. */
+  samples: { email: string; label: string }[];
 }) {
   return (
     <div className="grid min-h-(--screen) max-lg:grid-rows-[minmax(200px,34dvh)_1fr] lg:grid-cols-[minmax(440px,5fr)_7fr]">
@@ -44,6 +47,18 @@ export function SignIn({
             </label>
             <Button type="submit" className="h-10 w-full">Sign in with password</Button>
           </form>
+          {samples.length > 0 && (
+            <form action="/auth/signin" method="post" className="mt-5 border-t border-line pt-5">
+              <p className="text-[13px] text-ink-2">Or try a sample account</p>
+              <div className="mt-3 flex gap-2">
+                {samples.map(({ email, label }) => (
+                  <Button key={email} type="submit" name="account" value={email} className="flex-1">
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </form>
+          )}
         </div>
       </main>
       <div className="relative overflow-hidden max-lg:order-first">

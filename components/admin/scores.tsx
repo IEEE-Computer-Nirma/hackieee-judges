@@ -144,7 +144,7 @@ function ResultRows({ row, isFresh, open, onToggle }: { row: ResultRow; isFresh:
             {score?.review && (
               <tr className={cn("bg-panel text-[13px] text-ink-3 animate-rise", i === judges.length - 1 ? "*:pb-4" : "*:pb-2.5")} style={{ animationDelay: `${i * 40}ms` }}>
                 <td />
-                <td colSpan={8} className="pr-6 whitespace-pre-line">{score.review}</td>
+                <td colSpan={8} className="pr-6 wrap-anywhere whitespace-pre-line">{score.review}</td>
               </tr>
             )}
           </Fragment>
