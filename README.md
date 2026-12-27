@@ -1,6 +1,6 @@
 # HackIEEE 2027 judges portal
 
-Judges sign in with Google or with a password an organizer sets. They open a team and score its video, demo and repository on five criteria from 0 to 5, 25 points in total. Organizers see who has submitted, allocate judges to each team and watch the scores come in.
+Judges sign in with Google or with a password an organizer sets. They open a team and score its video, demo and repository on five criteria from 0 to 5, 25 points in total, with a short written review. Organizers see who has submitted, allocate judges to each team and watch the scores come in.
 
 Teams submit on the main site on 2 and 3 January 2027 (IST). Judging is on 4 January.
 
@@ -53,9 +53,9 @@ If signing in lands you on the main site instead of the portal, the address in t
 ### 5. People
 
 1. Sign in with an account that is an active admin on the main site. You land in `/admin`.
-2. Under Judges, add each judge with their name and email, and a password if they should have one. A judge without an email can't sign in.
+2. Under Judges, add each judge with their name, email and a password you choose.
 3. Under Teams, allocate judges to each team.
-4. Send judges the link, and their password if you set one. They see only their own teams.
+4. Send judges the link, their email and their password. They see only their own teams.
 
 ## Who gets in
 
@@ -72,11 +72,12 @@ Roles set here count only for this portal. They never give anyone access to the 
 
 ### Passwords
 
-- An admin sets a judge's password when adding or editing them. It can't be shown again, only replaced. A new password signs them out everywhere.
-- Whoever sets a password can sign in as that judge, so use it for people who can't use Google.
+- An admin gives each judge a password when adding them, and can look it up at any time with **Show** under Judges. Judges can't change it, and there is no reset: if one gets lost, an admin looks it up.
+- Every admin can see these passwords, so make up new ones and never use a judge's own.
+- Changing one, when editing a judge, signs them out everywhere.
 - These passwords belong to this portal only. Passwords from the main site don't work here.
 - After ten tries in ten minutes, password sign-in for that email waits. Google keeps working, and setting a new password ends the wait.
-- A password sign-in lasts seven days. It is signed with `SUPABASE_SERVICE_ROLE_KEY`, so changing that key signs everyone out.
+- A password sign-in lasts seven days. It is signed with `SUPABASE_SERVICE_ROLE_KEY`, and the passwords are encrypted with it. Changing that key signs everyone out, and the passwords have to be set again.
 
 ## Teams and judges
 
@@ -86,6 +87,7 @@ Roles set here count only for this portal. They never give anyone access to the 
 - New submissions have no judges until you allocate them. A red dot next to Teams shows that some are waiting.
 - Pressing a judge on the right shows only their teams.
 - Judges see the names of teams that haven't submitted yet, and can score a team once it has.
+- Every score needs a review of at least 20 characters. Admins read them by opening a team under **Live scores**.
 - A judge who has already scored a team stays on it, so no score is lost.
 - A team's result is the average of the judges who have scored it.
 - Removing a person takes away their unscored teams. Scores they gave still count.

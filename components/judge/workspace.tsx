@@ -99,10 +99,10 @@ export function Workspace({
                 </ul>
               }
             >
-              No submissions yet (deadline {DATES.deadline}).
+              No submissions yet. The deadline is {DATES.deadline}, and judging is on {DATES.judging}.
             </Notice>
           ) : (
-            <Notice title="No teams assigned yet" />
+            <Notice title="No teams assigned yet">Judging is on {DATES.judging}.</Notice>
           )}
         </main>
       ) : (

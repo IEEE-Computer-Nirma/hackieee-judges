@@ -52,6 +52,11 @@
   accent-color: var(--color-spice);
 }
 
+/* The sample-data line takes some height, so full-height screens subtract it. */
+html[data-demo] {
+  --screen: calc(100dvh - 28px);
+}
+
 body {
   background: var(--color-ground);
   color: var(--color-ink);

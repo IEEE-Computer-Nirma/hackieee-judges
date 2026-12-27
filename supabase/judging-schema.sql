@@ -19,7 +19,7 @@ BEGIN
   WITH ours (name, needs, knows) AS (VALUES
     ('judging_settings', '{id,revision,updated_at}'::text[], '{judges_per_team}'::text[]),
     ('judge_profiles', '{id,name,is_active,created_at}',
-      '{theme,group_id,email,is_admin,password_hash,password_set_at,login_tries,login_since}'),
+      '{theme,group_id,email,is_admin,password,password_hash,password_set_at,login_tries,login_since}'),
     ('judge_assignments', '{team_id,judge_id,assigned_at}',
       '{technology,design,business,presentation,inspiration,review,total,scored_at}'),
     ('judge_scores', '{team_id,judge_id,technology,design,business,presentation,inspiration,total,created_at,updated_at}', '{}'),
@@ -69,7 +69,7 @@ BEGIN
     WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY[
       'judging_allocate', 'judging_assign_teams', 'judging_board', 'judging_bump_revision', 'judging_delete_group',
       'judging_even_out', 'judging_fill', 'judging_find_admin', 'judging_move_team', 'judging_password',
-      'judging_pick_group', 'judging_project', 'judging_put_team', 'judging_refresh', 'judging_save_group',
+      'judging_pick_group', 'judging_project', 'judging_put_team', 'judging_read_password', 'judging_refresh', 'judging_save_group',
       'judging_save_judge', 'judging_save_person', 'judging_set_judge_active', 'judging_set_judges_per_team',
       'judging_set_team_judges', 'judging_state', 'judging_submit_score', 'judging_sync_assignments'
     ])
@@ -91,7 +91,8 @@ CREATE TABLE IF NOT EXISTS public.judging_settings (
 INSERT INTO public.judging_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 -- 3. People. They sign in with this email, through Google or with a password an admin
---    set. Only its scrypt hash is stored, and no function but judging_password returns it.
+--    gave them. The portal's server encrypts it, so it can't be read in this table, and only
+--    judging_password and judging_read_password return it.
 --    `is_admin` opens the admin portal here, and gives no rights on the main site.
 CREATE TABLE IF NOT EXISTS public.judge_profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -103,16 +104,21 @@ CREATE TABLE IF NOT EXISTS public.judge_profiles (
 ALTER TABLE public.judge_profiles
   ADD COLUMN IF NOT EXISTS email TEXT CHECK (email = lower(btrim(email))),
   ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS password_hash TEXT,
+  ADD COLUMN IF NOT EXISTS password TEXT,
   ADD COLUMN IF NOT EXISTS password_set_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS login_tries INT NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS login_since TIMESTAMPTZ;
 
+-- Passwords used to be hashed, which nobody can look up again. Those need setting once more.
+ALTER TABLE public.judge_profiles DROP COLUMN IF EXISTS password_hash;
+UPDATE public.judge_profiles SET password_set_at = NULL WHERE password IS NULL AND password_set_at IS NOT NULL;
+
 DROP INDEX IF EXISTS public.idx_judge_profiles_active_name;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_judge_profiles_email ON public.judge_profiles (email);
 
--- 4. Which judges score a team, and their scores: five criteria, 0-5 each, empty until
---    the judge saves them. An admin picks the judges, before or after the team submits.
+-- 4. Which judges score a team, and their scores: five criteria, 0-5 each, and a review,
+--    empty until the judge saves them. Only scores from before reviews can lack one.
+--    An admin picks the judges, before or after the team submits.
 CREATE TABLE IF NOT EXISTS public.judge_assignments (
   team_id UUID NOT NULL REFERENCES public.teams(id) ON DELETE CASCADE,
   judge_id UUID NOT NULL REFERENCES public.judge_profiles(id) ON DELETE CASCADE,
@@ -126,15 +132,17 @@ ALTER TABLE public.judge_assignments
   ADD COLUMN IF NOT EXISTS business SMALLINT CHECK (business BETWEEN 0 AND 5),
   ADD COLUMN IF NOT EXISTS presentation SMALLINT CHECK (presentation BETWEEN 0 AND 5),
   ADD COLUMN IF NOT EXISTS inspiration SMALLINT CHECK (inspiration BETWEEN 0 AND 5),
-  ADD COLUMN IF NOT EXISTS review TEXT CHECK (review IS NULL OR char_length(btrim(review)) > 0),
+  ADD COLUMN IF NOT EXISTS review TEXT CHECK (char_length(btrim(review)) > 0),
   ADD COLUMN IF NOT EXISTS scored_at TIMESTAMPTZ;
-UPDATE public.judge_assignments SET review = '-' WHERE scored_at IS NOT NULL AND review IS NULL;
 ALTER TABLE public.judge_assignments
   ADD COLUMN IF NOT EXISTS total SMALLINT GENERATED ALWAYS AS
     (technology + design + business + presentation + inspiration) STORED,
   DROP CONSTRAINT IF EXISTS judge_assignments_all_or_none,
   ADD CONSTRAINT judge_assignments_all_or_none
-    CHECK (num_nulls(technology, design, business, presentation, inspiration, review, scored_at) IN (0, 7));
+    CHECK (num_nulls(technology, design, business, presentation, inspiration, scored_at) IN (0, 6)
+      AND (review IS NULL OR scored_at IS NOT NULL));
+-- An earlier version of this file put a dash where there was no review.
+UPDATE public.judge_assignments SET review = NULL WHERE review = '-';
 
 -- 5. Upgrade from earlier versions. Scores had their own table and move into the one above.
 --    They went from 0 to 10 once: only those are halved. Judges and teams were divided by
@@ -151,14 +159,13 @@ BEGIN
   FROM pg_constraint WHERE conrelid = 'public.judge_scores'::regclass AND contype = 'c';
 
   INSERT INTO public.judge_assignments
-    (team_id, judge_id, technology, design, business, presentation, inspiration, review, scored_at)
+    (team_id, judge_id, technology, design, business, presentation, inspiration, scored_at)
   SELECT team_id, judge_id, round(technology / v_points), round(design / v_points), round(business / v_points),
-    round(presentation / v_points), round(inspiration / v_points), '-', updated_at
+    round(presentation / v_points), round(inspiration / v_points), updated_at
   FROM public.judge_scores
   ON CONFLICT (team_id, judge_id) DO UPDATE SET
     technology = EXCLUDED.technology, design = EXCLUDED.design, business = EXCLUDED.business,
-    presentation = EXCLUDED.presentation, inspiration = EXCLUDED.inspiration,
-    review = COALESCE(public.judge_assignments.review, EXCLUDED.review), scored_at = EXCLUDED.scored_at;
+    presentation = EXCLUDED.presentation, inspiration = EXCLUDED.inspiration, scored_at = EXCLUDED.scored_at;
   DROP TABLE public.judge_scores;
 END $$;
 
@@ -374,9 +381,9 @@ BEGIN
 END;
 $$;
 
--- 12. Admin: add a person (p_judge_id NULL) or edit one. A NULL hash keeps the password.
+-- 12. Admin: add a person (p_judge_id NULL) or edit one. A NULL password keeps the old one.
 CREATE OR REPLACE FUNCTION public.judging_save_person(
-  p_judge_id UUID, p_name TEXT, p_email TEXT, p_is_admin BOOLEAN, p_password_hash TEXT
+  p_judge_id UUID, p_name TEXT, p_email TEXT, p_is_admin BOOLEAN, p_password TEXT
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -392,14 +399,14 @@ BEGIN
   END IF;
 
   IF p_judge_id IS NULL THEN
-    INSERT INTO judge_profiles (name, email, is_admin, password_hash, password_set_at)
-    VALUES (btrim(p_name), v_email, p_is_admin, p_password_hash, CASE WHEN p_password_hash IS NOT NULL THEN clock_timestamp() END);
+    INSERT INTO judge_profiles (name, email, is_admin, password, password_set_at)
+    VALUES (btrim(p_name), v_email, p_is_admin, p_password, CASE WHEN p_password IS NOT NULL THEN clock_timestamp() END);
   ELSE
     UPDATE judge_profiles
     SET name = btrim(p_name), email = v_email, is_admin = p_is_admin,
-        password_hash = COALESCE(p_password_hash, password_hash),
-        password_set_at = CASE WHEN p_password_hash IS NULL THEN password_set_at ELSE clock_timestamp() END,
-        login_tries = CASE WHEN p_password_hash IS NULL THEN login_tries ELSE 0 END
+        password = COALESCE(p_password, password),
+        password_set_at = CASE WHEN p_password IS NULL THEN password_set_at ELSE clock_timestamp() END,
+        login_tries = CASE WHEN p_password IS NULL THEN login_tries ELSE 0 END
     WHERE id = p_judge_id AND is_active;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'JUDGE_NOT_FOUND';
@@ -458,8 +465,8 @@ AS $$
   WHERE p.team_id = p_team_id AND p.submitted_at IS NOT NULL;
 $$;
 
--- 15. Password sign-in: the hash to compare with, or NULL for an unknown email. Counts the
---     tries, and holds the hash back after ten in ten minutes, so nobody can keep guessing.
+-- 15. Password sign-in: the password to compare with, or NULL for an unknown email. Counts the
+--     tries, and holds it back after ten in ten minutes, so nobody can keep guessing.
 CREATE OR REPLACE FUNCTION public.judging_password(p_email TEXT)
 RETURNS JSONB
 LANGUAGE sql
@@ -468,15 +475,25 @@ AS $$
   UPDATE judge_profiles SET
     login_tries = CASE WHEN login_since > now() - interval '10 minutes' THEN login_tries + 1 ELSE 1 END,
     login_since = CASE WHEN login_since > now() - interval '10 minutes' THEN login_since ELSE now() END
-  WHERE email = lower(btrim(p_email)) AND is_active AND password_hash IS NOT NULL
+  WHERE email = lower(btrim(p_email)) AND is_active AND password IS NOT NULL
   RETURNING jsonb_build_object(
     'judgeId', id,
     'setAt', floor(extract(epoch FROM password_set_at) * 1000),
-    'hash', CASE WHEN login_tries <= 10 THEN password_hash END
+    'password', CASE WHEN login_tries <= 10 THEN password END
   );
 $$;
 
--- 16. Lock everything down: only the portal's server (service role) gets in.
+-- 16. Admin: look up the password a judge was given.
+CREATE OR REPLACE FUNCTION public.judging_read_password(p_judge_id UUID)
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT password FROM judge_profiles WHERE id = p_judge_id;
+$$;
+
+-- 17. Lock everything down: only the portal's server (service role) gets in.
 ALTER TABLE public.judging_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.judge_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.judge_assignments ENABLE ROW LEVEL SECURITY;
@@ -497,7 +514,7 @@ BEGIN
     FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY[
       'judging_allocate', 'judging_bump_revision', 'judging_fill', 'judging_password', 'judging_project',
-      'judging_save_person', 'judging_set_judge_active', 'judging_state', 'judging_submit_score'
+      'judging_read_password', 'judging_save_person', 'judging_set_judge_active', 'judging_state', 'judging_submit_score'
     ])
   LOOP
     EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', v_name);

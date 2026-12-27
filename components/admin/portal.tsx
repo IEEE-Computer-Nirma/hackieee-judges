@@ -144,7 +144,7 @@ export function Portal({ initial, initialView }: { initial: { data: AdminView; e
       {joining && (
         <PersonDialog
           act={act}
-          person={{ id: null, name: me.name === me.email ? "" : me.name, email: me.email, isAdmin: false }}
+          person={{ id: null, name: me.name === me.email ? "" : me.name, email: me.email, isAdmin: false, passwordSetAt: null }}
           title="Join as a judge"
           onClose={() => setJoining(false)}
         />

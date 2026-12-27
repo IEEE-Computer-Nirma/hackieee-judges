@@ -12,6 +12,10 @@ export type ScoreValues = Record<CriterionKey, number>;
 export const MAX_PER_CRITERION = 5;
 export const MAX_TOTAL = CRITERIA.length * MAX_PER_CRITERION;
 
+/** Every score comes with a review of at least this many characters: a sentence, not a full stop. */
+export const MIN_REVIEW = 20;
+export const MAX_REVIEW = 4000;
+
 /** The database refuses a fifth judge. Fewer than three is allowed, but the admin portal warns. */
 export const MAX_JUDGES = 4;
 export const MIN_JUDGES = 3;
@@ -20,7 +24,7 @@ export const MIN_JUDGES = 3;
  * From the main site: teams submit on 2 and 3 January 2027, judging is on the 4th. All in IST.
  * Shown to people, not enforced: the main site opens and closes submissions.
  */
-export const DATES = { submitting: "2 and 3 January", deadline: "3 January, 11:59 PM IST", judging: "4 January" };
+export const DATES = { deadline: "3 January, 11:59 PM IST", judging: "4 January" };
 
 export interface Judge {
   id: string;
@@ -30,7 +34,7 @@ export interface Judge {
   /** May open the admin portal here. Organizers of the main site always can. */
   isAdmin: boolean;
   isActive: boolean;
-  /** When an admin last set their password, in milliseconds. Null when they only have Google. */
+  /** When an admin gave them their password, in milliseconds. Null when they only have Google. */
   passwordSetAt: number | null;
 }
 
@@ -67,7 +71,8 @@ export interface Assignment {
 
 export interface Score extends Assignment, ScoreValues {
   total: number;
-  review: string;
+  /** Null only for scores saved before reviews were asked for. */
+  review: string | null;
   updatedAt: string;
 }
 

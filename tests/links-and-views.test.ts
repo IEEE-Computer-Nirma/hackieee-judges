@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AppError, fromDatabase } from "@/lib/errors";
 import { allowsEmbedding, parseGitHubUrl, parseYouTubeId, safeHttpUrl } from "@/lib/links";
 import type { Board, Score } from "@/lib/types";
-import { checkPassword, hashPassword, readSession, writeSession } from "@/lib/password";
+import { decryptPassword, encryptPassword, readSession, samePassword, writeSession } from "@/lib/password";
 import { buildJudgeView, buildLoads, buildResults, findPerson, usedOAuth } from "@/lib/views";
 
 vi.mock("server-only", () => ({}));
@@ -101,12 +101,15 @@ describe("access", () => {
     expect(findPerson(board, "")).toBeNull();
   });
 
-  it("checks a portal password against its hash", async () => {
-    const [one, two] = await Promise.all([hashPassword("dune walker 27"), hashPassword("dune walker 27")]);
+  it("reads a portal password back only with the server's key, and only if nobody changed it", () => {
+    const [one, two] = [encryptPassword("dune walker 27", "secret"), encryptPassword("dune walker 27", "secret")];
     expect(one).not.toBe(two);
-    expect(one).not.toContain("dune");
-    expect(await checkPassword("dune walker 27", one)).toBe(true);
-    expect(await checkPassword("dune walker 28", one)).toBe(false);
+    expect(decryptPassword(one, "secret")).toBe("dune walker 27");
+    expect(decryptPassword(one, "other")).toBeNull();
+    const [iv, , tag] = one.split(".");
+    for (const bad of ["", "x", `${iv}.${two.split(".")[1]}.${tag}`, `${iv}..${tag}`]) expect(decryptPassword(bad, "secret")).toBeNull();
+    expect(samePassword(" dune walker 27\n", "dune walker 27")).toBe(true);
+    expect(samePassword("Dune walker 27", "dune walker 27")).toBe(false);
   });
 
   it("trusts only sessions it signed that haven't run out", () => {

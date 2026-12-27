@@ -1,13 +1,15 @@
 import { redirect } from "next/navigation";
 import { SignIn } from "@/components/sign-in";
-import { currentPerson } from "@/lib/auth";
+import { currentPerson, DEMO_ACCOUNTS } from "@/lib/auth";
+import { isDemo } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 
 const PROBLEMS: Record<string, string> = {
   failed: "Sign-in didn't finish. Try again.",
   setup: "The portal isn't set up yet. An organizer has to add the Supabase keys and run the latest judging-schema.sql.",
-  wrong: "That email and password don't match. Try again, or ask an organizer for a new password.",
+  wrong: "That email and password don't match. Check them with an organizer.",
   wait: "Too many tries. Wait 10 minutes, or continue with Google.",
+  demo: "Google sign-in starts working once the Supabase keys are added. Until then, use a sample account.",
 };
 
 async function look() {
@@ -30,6 +32,7 @@ export default async function FrontPage({ searchParams }: PageProps<"/">) {
     <SignIn
       problem={problem ?? (typeof signin === "string" ? (PROBLEMS[signin] ?? null) : null)}
       unknownEmail={who?.email ?? null}
+      samples={isDemo() ? DEMO_ACCOUNTS : []}
     />
   );
 }

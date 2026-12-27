@@ -2,20 +2,29 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { hash } from "@/lib/cache";
-import { callDb, supabaseUrl } from "@/lib/db";
+import { callDb, isDemo, supabaseUrl } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { requireId } from "@/lib/http";
-import { checkPassword, readSession, writeSession } from "@/lib/password";
+import { decryptPassword, readSession, samePassword, writeSession } from "@/lib/password";
 import { getBoard } from "@/lib/store";
 import type { Person } from "@/lib/types";
 import { findPerson, usedOAuth } from "@/lib/views";
+
+/** Who you can be on sample data, before the keys are added. */
+export const DEMO_COOKIE = "judging-demo";
+export const DEMO_SECRET = "sample data";
+export const DEMO_ACCOUNTS = [
+  { email: "organizer@example.com", label: "Sample organizer" },
+  { email: "meera.iyer@example.com", label: "Sample judge" },
+];
 
 /** Holds a password session. Signing in with Google replaces it. */
 export const PASSWORD_COOKIE = "judging-session";
 const PASSWORD_DAYS = 7;
 
-/** Signs password sessions. Taken from a key that only the server has, so there is nothing extra to set up. */
-function sessionSecret(): string {
+/** Signs password sessions and encrypts passwords. A key only the server has, so there is nothing extra to set up. */
+export function serverSecret(): string {
+  if (isDemo()) return DEMO_SECRET;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!key) throw new AppError("Sign-in isn't set up yet. An organizer has to add the Supabase keys first.", 503);
   return key;
@@ -23,14 +32,15 @@ function sessionSecret(): string {
 
 /** Checks a judge's email and password, and remembers them on this device when they match. */
 export async function signInWithPassword(email: string, password: string): Promise<"ok" | "wrong" | "wait"> {
-  const found = await callDb<{ judgeId: string; setAt: number; hash: string | null } | null>("judging_password", { p_email: email });
+  const found = await callDb<{ judgeId: string; setAt: number; password: string | null } | null>("judging_password", { p_email: email });
   if (!found) return "wrong";
-  if (!found.hash) return "wait";
-  if (!(await checkPassword(password, found.hash))) return "wrong";
+  if (!found.password) return "wait";
+  const actual = decryptPassword(found.password, serverSecret());
+  if (actual === null || !samePassword(password, actual)) return "wrong";
 
   const maxAge = PASSWORD_DAYS * 24 * 60 * 60;
   const session = { judgeId: found.judgeId, setAt: found.setAt, until: Date.now() + maxAge * 1000 };
-  (await cookies()).set(PASSWORD_COOKIE, writeSession(session, sessionSecret()), {
+  (await cookies()).set(PASSWORD_COOKIE, writeSession(session, serverSecret()), {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge,
   });
   return "ok";
@@ -39,7 +49,7 @@ export async function signInWithPassword(email: string, password: string): Promi
 /** Ends when the person is removed or gets a new password. */
 async function passwordEmail(): Promise<string | null> {
   const cookie = (await cookies()).get(PASSWORD_COOKIE)?.value;
-  const session = cookie ? readSession(cookie, sessionSecret()) : null;
+  const session = cookie ? readSession(cookie, serverSecret()) : null;
   if (!session) return null;
   const { board } = await getBoard();
   return board.judges.find((j) => j.id === session.judgeId && j.isActive && j.passwordSetAt === session.setAt)?.email ?? null;
@@ -72,6 +82,8 @@ const verified = new Map<string, { email: string; until: number }>();
 
 /** The Google account behind this request. Each token is checked once, then remembered for 5 minutes. */
 async function googleEmail(): Promise<string | null> {
+  if (isDemo()) return (await cookies()).get(DEMO_COOKIE)?.value ?? null;
+
   const { auth } = await authClient();
   const token = (await auth.getSession()).data.session?.access_token;
   if (!token) return null;
