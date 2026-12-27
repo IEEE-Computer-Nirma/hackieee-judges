@@ -9,11 +9,6 @@ export function supabaseUrl(): string | null {
   return url ? url.replace(/\/rest\/v1\/?$/, "").replace(/\/+$/, "") : null;
 }
 
-/** Sample data in memory: only under `next dev`, and only while no keys are set. */
-export function isDemo(): boolean {
-  return process.env.NODE_ENV !== "production" && !supabaseUrl();
-}
-
 let client: SupabaseClient | undefined;
 
 function serviceClient(): SupabaseClient {
@@ -28,10 +23,6 @@ function serviceClient(): SupabaseClient {
 
 /** Every database access is one of the judging_* functions in supabase/judging-schema.sql. */
 export async function callDb<T>(fn: string, args: Args = {}): Promise<T> {
-  if (process.env.NODE_ENV !== "production" && isDemo()) {
-    const { callDemoDb } = await import("@/dev/demo-db");
-    return callDemoDb<T>(fn, args);
-  }
   const { data, error } = await serviceClient().rpc(fn, args);
   if (error) throw fromDatabase(error.message);
   return data as T;

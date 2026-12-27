@@ -6,7 +6,7 @@ import { Confirm, NEW_PERSON, PersonDialog } from "@/components/admin/judges";
 import type { Act } from "@/components/admin/portal";
 import { Alert, Blocks, Button, fieldClass, Notice, plural, when } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { DATES, MAX_JUDGES, MIN_JUDGES, type Board } from "@/lib/types";
+import { MAX_JUDGES, MIN_JUDGES, type Board } from "@/lib/types";
 import { buildLoads, buildTeamRows, type JudgeLoad, type TeamRow } from "@/lib/views";
 
 /** Which rows the list shows. A judge can only be missing on a team that has submitted. */
@@ -58,14 +58,14 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
           <div>
             <h1 id="teams" className="text-[22px] leading-tight font-medium">Teams</h1>
             <p className="mt-1 text-pretty text-ink-2">
-              {board.projects.length} of {all.length} submitted. Submissions {DATES.submitting}, judging {DATES.judging}.
+              {board.projects.length} of {all.length} submitted
             </p>
           </div>
           {canFill && <Button onClick={() => setDialog("fill")}>Auto-fill to {MIN_JUDGES} judges</Button>}
         </div>
 
         {all.length === 0 ? (
-          <Notice title="No teams yet">Software engineering teams show up here on their own once they pick that track on the main site.</Notice>
+          <Notice title="No teams yet" />
         ) : (
           <>
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -162,8 +162,7 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
           onConfirm={() => act({ type: "fill" })}
           onClose={() => setDialog(null)}
         >
-          Every submitted project gets judges until it has {MIN_JUDGES}, starting with whoever has the fewest. Judges you picked stay, and
-          people with the Admin role are skipped. You can change any of them afterwards.
+          Fills remaining submissions up to {MIN_JUDGES} judges, skipping admins.
         </Confirm>
       )}
     </div>
@@ -250,7 +249,6 @@ function Loads({ board, selected, onSelect, onAdd }: { board: Board; selected: s
       <PaneHeader>
         <div className="pt-1">
           <h2 className="text-lg leading-snug font-medium">Judges</h2>
-          <p className="mt-0.5 text-[13px] text-ink-3">Filled blocks are scored</p>
         </div>
         <Button variant="quiet" onClick={onAdd} className="px-2.5" aria-label="Add judge">
           <Plus size={14} aria-hidden />

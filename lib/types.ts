@@ -67,6 +67,7 @@ export interface Assignment {
 
 export interface Score extends Assignment, ScoreValues {
   total: number;
+  review: string;
   updatedAt: string;
 }
 

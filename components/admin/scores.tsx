@@ -30,7 +30,7 @@ export function Scores({ board, fresh }: { board: Board; fresh: ReadonlySet<stri
       </div>
 
       {rows.length === 0 ? (
-        <Notice title="No scores yet">They show up here a few seconds after a judge saves them.</Notice>
+        <Notice title="No scores yet" />
       ) : (
         <Results rows={rows} fresh={fresh} />
       )}
@@ -124,22 +124,30 @@ function ResultRows({ row, isFresh, open, onToggle }: { row: ResultRow; isFresh:
       </motion.tr>
       {open &&
         judges.map(({ judge, score }, i) => (
-          <tr key={judge.id} className={cn("bg-panel text-[13px] text-ink-2 animate-rise *:pb-2.5", i === judges.length - 1 && "*:pb-4")} style={{ animationDelay: `${i * 40}ms` }}>
-            <td />
-            <td className="truncate pr-6">{judge.name}</td>
-            {score ? (
-              <>
-                {CRITERIA.map(({ key }) => <td key={key} className="text-right tabular-nums">{score[key]}</td>)}
-                <td className="text-right text-ink tabular-nums">{score.total}</td>
+          <Fragment key={judge.id}>
+            <tr className={cn("bg-panel text-[13px] text-ink-2 animate-rise", score?.review ? "*:pt-1 *:pb-1" : "*:pb-2.5", i === judges.length - 1 && !score?.review && "*:pb-4")} style={{ animationDelay: `${i * 40}ms` }}>
+              <td />
+              <td className="truncate pr-6">{judge.name}</td>
+              {score ? (
+                <>
+                  {CRITERIA.map(({ key }) => <td key={key} className="text-right tabular-nums">{score[key]}</td>)}
+                  <td className="text-right text-ink tabular-nums">{score.total}</td>
+                  <td />
+                </>
+              ) : (
+                <>
+                  <td colSpan={6} className="text-right text-ink-3">Not scored yet</td>
+                  <td />
+                </>
+              )}
+            </tr>
+            {score?.review && (
+              <tr className={cn("bg-panel text-[13px] text-ink-3 animate-rise", i === judges.length - 1 ? "*:pb-4" : "*:pb-2.5")} style={{ animationDelay: `${i * 40}ms` }}>
                 <td />
-              </>
-            ) : (
-              <>
-                <td colSpan={6} className="text-right text-ink-3">Not scored yet</td>
-                <td />
-              </>
+                <td colSpan={8} className="pr-6 whitespace-pre-line">{score.review}</td>
+              </tr>
             )}
-          </tr>
+          </Fragment>
         ))}
     </Fragment>
   );

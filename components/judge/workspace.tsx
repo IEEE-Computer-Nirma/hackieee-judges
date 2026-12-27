@@ -59,7 +59,7 @@ export function Workspace({
     setChosenId(teamId);
     setExpanded(false);
   }, []);
-  const save = useCallback((teamId: string, scores: ScoreValues) => post({ teamId, scores }), [post]);
+  const save = useCallback((teamId: string, scores: ScoreValues, review: string) => post({ teamId, scores, review }), [post]);
 
   return (
     <div className="flex min-h-(--screen) flex-col lg:h-(--screen)">
@@ -75,7 +75,7 @@ export function Workspace({
 
       {readOnly && (
         <p className="flex shrink-0 items-center gap-4 bg-spice-dim px-5 py-2 text-[13px]">
-          <span className="min-w-0 flex-1">This is what {judge.name} sees. Only they can save their scores.</span>
+          <span className="min-w-0 flex-1">Viewing {judge.name}&apos;s panel (read-only).</span>
           <Link href="/admin?view=judges" prefetch={false} className="shrink-0 text-sand underline-offset-4 hover:underline">Back to admin</Link>
         </p>
       )}
@@ -92,19 +92,17 @@ export function Workspace({
         <main className="flex-1">
           {waiting.length > 0 ? (
             <Notice
-              title={waiting.length === 1 ? "You have 1 team to judge" : `You have ${waiting.length} teams to judge`}
+              title={waiting.length === 1 ? "1 team assigned" : `${waiting.length} teams assigned`}
               action={
                 <ul aria-label="Your teams" className="w-full max-w-xs divide-y divide-line border-y border-line text-left">
                   {waiting.map(({ teamId, teamName }) => <li key={teamId} className="truncate py-2.5">{teamName}</li>)}
                 </ul>
               }
             >
-              Nothing is submitted yet. Teams have until {DATES.deadline}, and judging is on {DATES.judging}. Each project opens here once it is in.
+              No submissions yet (deadline {DATES.deadline}).
             </Notice>
           ) : (
-            <Notice title="No teams assigned to you yet">
-              They appear here on their own once an organizer gives you some. Judging is on {DATES.judging}.
-            </Notice>
+            <Notice title="No teams assigned yet" />
           )}
         </main>
       ) : (

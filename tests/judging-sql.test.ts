@@ -22,8 +22,8 @@ const addJudges = async (n: number) => {
   return ids;
 };
 const allocate = (teamId: string, judgeId: string, on = true) => db.call("judging_allocate", teamId, judgeId, on);
-const score = (judgeId: string, teamId: string, values: readonly number[] = SCORES) =>
-  db.call("judging_submit_score", judgeId, teamId, ...values);
+const score = (judgeId: string, teamId: string, values: readonly number[] = SCORES, review = "Solid work") =>
+  db.call("judging_submit_score", judgeId, teamId, ...values, review);
 const loadsOf = (board: Board) => board.judges.map((j) => board.assignments.filter((a) => a.judgeId === j.id).length);
 
 beforeAll(async () => {
@@ -340,17 +340,19 @@ describe("scores", () => {
     const [team] = await addTeams(1);
     const [judge] = await addJudges(1);
     await allocate(team, judge);
-    let board = await score(judge, team);
-    expect(board.scores[0]).toMatchObject({ technology: 4, inspiration: 4, total: 19 });
-    board = await score(judge, team, [0, 0, 0, 0, 0]);
+    let board = await score(judge, team, SCORES, "  Great execution  ");
+    expect(board.scores[0]).toMatchObject({ technology: 4, inspiration: 4, total: 19, review: "Great execution" });
+    board = await score(judge, team, [0, 0, 0, 0, 0], "Updated review");
     expect(board.scores).toHaveLength(1);
-    expect(board.scores[0].total).toBe(0);
+    expect(board.scores[0]).toMatchObject({ total: 0, review: "Updated review" });
   });
 
-  it("refuses scores out of range or for someone else's team", async () => {
+  it("refuses scores without a review, out of range, or for someone else's team", async () => {
     const [team] = await addTeams(1);
     const [judge, other] = await addJudges(2);
     await allocate(team, judge);
+    await expect(score(judge, team, SCORES, "")).rejects.toThrow("REVIEW_REQUIRED");
+    await expect(score(judge, team, SCORES, "   ")).rejects.toThrow("REVIEW_REQUIRED");
     await expect(score(judge, team, [6, 0, 0, 0, 0])).rejects.toThrow();
     await expect(score(judge, team, [-1, 0, 0, 0, 0])).rejects.toThrow();
     await expect(score(other, team)).rejects.toThrow("NOT_ASSIGNED");

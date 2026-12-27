@@ -56,7 +56,7 @@ describe("links", () => {
 });
 
 const score = (teamId: string, judgeId: string, each: number): Score => ({
-  teamId, judgeId, technology: each, design: each, business: each, presentation: each, inspiration: each, total: each * 5, updatedAt: "",
+  teamId, judgeId, technology: each, design: each, business: each, presentation: each, inspiration: each, total: each * 5, review: "Good", updatedAt: "",
 });
 const project = (teamId: string) => ({
   teamId, teamCode: teamId, teamName: `Team ${teamId}`, leaderName: "Lead", title: teamId, tagline: null, submittedAt: "", updatedAt: "",

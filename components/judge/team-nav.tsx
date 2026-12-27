@@ -5,7 +5,6 @@ import { motion } from "motion/react";
 import { useRef } from "react";
 import { Button, ScoreShape } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { DATES } from "@/lib/types";
 import type { JudgeTeam, JudgeView } from "@/lib/views";
 
 /** Where the judge is in their list: a menu of teams, and one block per team that fills as they score. */
@@ -113,7 +112,7 @@ export function TeamNav({
         </ul>
         {waiting.length > 0 && (
           <div className="mt-1.5 border-t border-line px-3 pt-3 pb-2 text-ink-3">
-            <p className="text-[13px]">Yours too, not submitted yet. They have until {DATES.deadline}.</p>
+            <p className="text-[13px]">Not submitted yet</p>
             <ul className="mt-1.5 space-y-1">
               {waiting.map(({ teamId, teamName }) => <li key={teamId} className="truncate">{teamName}</li>)}
             </ul>

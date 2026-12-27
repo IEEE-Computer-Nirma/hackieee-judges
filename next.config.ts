@@ -3,8 +3,6 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // It sits on top of the score total.
   devIndicators: false,
-  // The in-memory Postgres behind `npm run dev` without keys. Not part of production.
-  serverExternalPackages: ["@electric-sql/pglite"],
   async headers() {
     return [
       {

@@ -39,12 +39,7 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-[22px] leading-tight font-medium">Judges</h1>
-          <p className="mt-1 text-pretty text-ink-2">
-            They sign in with the email you add here, using Google or a password you set. They see only the teams you allocate to them.
-          </p>
-        </div>
+        <h1 className="text-[22px] leading-tight font-medium">Judges</h1>
         <Button variant="primary" onClick={() => setOpen({ kind: "person", person: NEW_PERSON })}>
           <Plus size={14} weight="bold" aria-hidden />
           Add judge
@@ -72,7 +67,6 @@ export function Judges({ board, act, me }: { board: Board; act: Act; me: Person 
 
         <section aria-labelledby="organizers">
           <h2 id="organizers" className="border-b border-line pb-3 text-lg font-medium">Main site organizers</h2>
-          <p className="mt-3 text-[13px] text-ink-2">They can always open this admin portal. Change this list on hack.ieeenirma.org.</p>
           <ul className="mt-2 grid gap-x-10 sm:grid-cols-2 xl:grid-cols-3">
             {board.organizers.map(({ email, name }) => (
               <li key={email} className="min-w-0 py-1.5">
@@ -250,17 +244,17 @@ export function PersonDialog({ act, person, title, onClose }: { act: Act; person
       <Field label="Name">
         <input name="name" defaultValue={person.name} required minLength={2} maxLength={80} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
       </Field>
-      <Field label="Email" help="Use their Google email, so both ways of signing in work.">
+      <Field label="Email">
         <input name="email" type="email" defaultValue={person.email} data-focus={(person.name && !person.email) || undefined} autoComplete="off" className={cn(fieldClass, "h-10 w-full")} />
       </Field>
       <Field
         label={person.id ? "New password" : "Password"}
-        help={`At least 8 characters. Send it to them yourself: it can't be shown again. ${person.id ? "Leave it empty to change nothing." : "Without one, they use Google."}`}
+        help={`At least 8 characters. Can't be shown again.${person.id ? " Leave empty to keep current." : ""}`}
       >
         {/* Plain text, so the admin can read what they are about to pass on. */}
         <input name="password" minLength={8} maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} className={cn(fieldClass, "h-10 w-full font-mono text-[13px]")} />
       </Field>
-      <Field label="Role" help="Admins can also open this admin portal.">
+      <Field label="Role">
         <select name="role" defaultValue={person.isAdmin ? "admin" : "judge"} className={cn(fieldClass, "h-10 w-full")}>
           <option value="judge">Judge</option>
           <option value="admin">Admin</option>

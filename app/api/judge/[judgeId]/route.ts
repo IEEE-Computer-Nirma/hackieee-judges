@@ -17,6 +17,7 @@ const scoreSchema = z.object({
     { technology: points, design: points, business: points, presentation: points, inspiration: points },
     SCORE_RULE
   ),
+  review: z.string().trim().min(1, "Write a review before saving.").max(4000, "Review is too long."),
 });
 
 function view(request: Request, { board, etag }: CachedBoard, judgeId: string) {
@@ -40,7 +41,7 @@ export const POST = (request: Request, { params }: Context) =>
     const judgeId = requireId((await params).judgeId);
     const me = await requirePerson();
     if (me.judgeId !== judgeId) throw new AppError("You can only save your own scores.", 403);
-    const { teamId, scores } = await readBody(request, scoreSchema);
+    const { teamId, scores, review } = await readBody(request, scoreSchema);
     const saved = await writeBoard("judging_submit_score", {
       p_judge_id: judgeId,
       p_team_id: teamId,
@@ -49,6 +50,7 @@ export const POST = (request: Request, { params }: Context) =>
       p_business: scores.business,
       p_presentation: scores.presentation,
       p_inspiration: scores.inspiration,
+      p_review: review,
     });
     return view(request, saved, judgeId);
   });

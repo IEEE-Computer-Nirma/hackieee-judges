@@ -5,11 +5,9 @@ export default function NotFound() {
   return (
     <main className="grid min-h-(--screen) place-items-center">
       <Notice
-        title="This page isn't here"
-        action={<Link href="/" className={buttonClass("primary")}>Go to the start</Link>}
-      >
-        It may be an old link, or that judge was removed from the panel.
-      </Notice>
+        title="Page not found"
+        action={<Link href="/" className={buttonClass("primary")}>Go to sign-in</Link>}
+      />
     </main>
   );
 }

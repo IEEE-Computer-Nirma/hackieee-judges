@@ -7,6 +7,7 @@ const MESSAGES: Record<string, string> = {
   TEAM_NOT_FOUND: "This team is no longer in the list.",
   TOO_MANY_JUDGES: "A team can have 4 judges at most.",
   ALREADY_SCORED: "They have already scored this team, so they stay on it.",
+  REVIEW_REQUIRED: "Write a review before saving your scores.",
   // Supabase says this when a function is missing: the SQL there is older than this code.
   "schema cache": "The database needs an update. Run the latest supabase/judging-schema.sql in Supabase, then try again.",
 };

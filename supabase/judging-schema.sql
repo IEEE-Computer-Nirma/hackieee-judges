@@ -21,7 +21,7 @@ BEGIN
     ('judge_profiles', '{id,name,is_active,created_at}',
       '{theme,group_id,email,is_admin,password_hash,password_set_at,login_tries,login_since}'),
     ('judge_assignments', '{team_id,judge_id,assigned_at}',
-      '{technology,design,business,presentation,inspiration,total,scored_at}'),
+      '{technology,design,business,presentation,inspiration,review,total,scored_at}'),
     ('judge_scores', '{team_id,judge_id,technology,design,business,presentation,inspiration,total,created_at,updated_at}', '{}'),
     ('judge_groups', '{id,name,theme,created_at}', '{}'),
     ('judge_team_groups', '{team_id,group_id}', '{}')
@@ -126,13 +126,15 @@ ALTER TABLE public.judge_assignments
   ADD COLUMN IF NOT EXISTS business SMALLINT CHECK (business BETWEEN 0 AND 5),
   ADD COLUMN IF NOT EXISTS presentation SMALLINT CHECK (presentation BETWEEN 0 AND 5),
   ADD COLUMN IF NOT EXISTS inspiration SMALLINT CHECK (inspiration BETWEEN 0 AND 5),
+  ADD COLUMN IF NOT EXISTS review TEXT CHECK (review IS NULL OR char_length(btrim(review)) > 0),
   ADD COLUMN IF NOT EXISTS scored_at TIMESTAMPTZ;
+UPDATE public.judge_assignments SET review = '-' WHERE scored_at IS NOT NULL AND review IS NULL;
 ALTER TABLE public.judge_assignments
   ADD COLUMN IF NOT EXISTS total SMALLINT GENERATED ALWAYS AS
     (technology + design + business + presentation + inspiration) STORED,
   DROP CONSTRAINT IF EXISTS judge_assignments_all_or_none,
   ADD CONSTRAINT judge_assignments_all_or_none
-    CHECK (num_nulls(technology, design, business, presentation, inspiration, scored_at) IN (0, 6));
+    CHECK (num_nulls(technology, design, business, presentation, inspiration, review, scored_at) IN (0, 7));
 
 -- 5. Upgrade from earlier versions. Scores had their own table and move into the one above.
 --    They went from 0 to 10 once: only those are halved. Judges and teams were divided by
@@ -149,13 +151,14 @@ BEGIN
   FROM pg_constraint WHERE conrelid = 'public.judge_scores'::regclass AND contype = 'c';
 
   INSERT INTO public.judge_assignments
-    (team_id, judge_id, technology, design, business, presentation, inspiration, scored_at)
+    (team_id, judge_id, technology, design, business, presentation, inspiration, review, scored_at)
   SELECT team_id, judge_id, round(technology / v_points), round(design / v_points), round(business / v_points),
-    round(presentation / v_points), round(inspiration / v_points), updated_at
+    round(presentation / v_points), round(inspiration / v_points), '-', updated_at
   FROM public.judge_scores
   ON CONFLICT (team_id, judge_id) DO UPDATE SET
     technology = EXCLUDED.technology, design = EXCLUDED.design, business = EXCLUDED.business,
-    presentation = EXCLUDED.presentation, inspiration = EXCLUDED.inspiration, scored_at = EXCLUDED.scored_at;
+    presentation = EXCLUDED.presentation, inspiration = EXCLUDED.inspiration,
+    review = COALESCE(public.judge_assignments.review, EXCLUDED.review), scored_at = EXCLUDED.scored_at;
   DROP TABLE public.judge_scores;
 END $$;
 
@@ -249,7 +252,7 @@ AS $$
         'teamId', a.team_id, 'judgeId', a.judge_id,
         'technology', a.technology, 'design', a.design, 'business', a.business,
         'presentation', a.presentation, 'inspiration', a.inspiration,
-        'total', a.total, 'updatedAt', a.scored_at
+        'total', a.total, 'review', a.review, 'updatedAt', a.scored_at
       ) ORDER BY a.scored_at, a.team_id, a.judge_id)
       FROM judge_assignments a
       WHERE a.scored_at IS NOT NULL
@@ -330,7 +333,7 @@ BEGIN
 END;
 $$;
 
--- 11. A judge saves (or updates) their scores for an assigned team.
+-- 11. A judge saves (or updates) their scores and review for an assigned team.
 CREATE OR REPLACE FUNCTION public.judging_submit_score(
   p_judge_id UUID,
   p_team_id UUID,
@@ -338,7 +341,8 @@ CREATE OR REPLACE FUNCTION public.judging_submit_score(
   p_design INT,
   p_business INT,
   p_presentation INT,
-  p_inspiration INT
+  p_inspiration INT,
+  p_review TEXT
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -353,10 +357,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM judging_teams WHERE team_id = p_team_id AND submitted_at IS NOT NULL) THEN
     RAISE EXCEPTION 'TEAM_NOT_FOUND';
   END IF;
+  IF NULLIF(btrim(p_review), '') IS NULL THEN
+    RAISE EXCEPTION 'REVIEW_REQUIRED';
+  END IF;
 
   UPDATE judge_assignments SET
     technology = p_technology, design = p_design, business = p_business,
-    presentation = p_presentation, inspiration = p_inspiration, scored_at = now()
+    presentation = p_presentation, inspiration = p_inspiration,
+    review = btrim(p_review), scored_at = now()
   WHERE team_id = p_team_id AND judge_id = p_judge_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'NOT_ASSIGNED';
