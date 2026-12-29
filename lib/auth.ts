@@ -61,7 +61,8 @@ export async function authClient() {
   // First, so a build without keys knows these pages depend on the visitor.
   const store = await cookies();
   const url = supabaseUrl();
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  // Supabase renamed this key. Either name works, so a project can switch when it likes.
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)?.trim();
   if (!url || !key) throw new AppError("Sign-in isn't set up yet. An organizer has to add the Supabase keys first.", 503);
 
   return createServerClient(url, key, {
