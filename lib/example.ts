@@ -1,8 +1,9 @@
 import type { ProjectDetail } from "@/lib/types";
 
 /**
- * What a judge sees until one of their teams submits: a real project on the real screen, so they
- * know what to expect. It is not in the database, and scores given to it stay in the browser.
+ * The first entry in every judge's list: a real project that opens, scores and saves like a team's
+ * submission, so they know the portal before judging starts. It is not in the database, and scores
+ * given to it stay in that judge's browser.
  */
 export const EXAMPLE: ProjectDetail = {
   teamId: "e8a3b1e0-0000-4000-8000-000000000000",
