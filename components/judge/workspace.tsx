@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { RoleSwitch, SignOut } from "@/components/account";
 import { ScorePanel } from "@/components/judge/score-panel";
 import { Submission } from "@/components/judge/submission";
@@ -9,6 +9,7 @@ import { TeamNav } from "@/components/judge/team-nav";
 import { Viewer } from "@/components/judge/viewer";
 import { plural, Wordmark } from "@/components/ui";
 import { useLive } from "@/hooks/use-live";
+import { useLocalValue } from "@/hooks/use-local-value";
 import { prefetch, useRemote } from "@/hooks/use-remote";
 import { cn } from "@/lib/cn";
 import { EXAMPLE } from "@/lib/example";
@@ -37,23 +38,26 @@ export function Workspace({
 
   const [chosenId, setChosenId] = useState(initialTeamId);
   const [expanded, setExpanded] = useState(false);
-  const [practiceScore, setPracticeScore] = useState<Score | null>(null);
+  const [practice, setPractice] = useLocalValue(`judging:example:${judgeId}`);
 
-  // Open on the team in the link, else the first one still to score.
-  const current = teams.find((t) => t.teamId === chosenId) ?? teams.find((t) => !t.score) ?? teams[0] ?? null;
-  const index = current ? teams.indexOf(current) : -1;
-  const nextUnscored = current
-    ? ([...teams.slice(index + 1), ...teams.slice(0, index)].find((t) => !t.score) ?? null)
-    : null;
-  const currentId = current?.teamId ?? null;
+  const example = useMemo<JudgeTeam>(() => ({ ...EXAMPLE, score: practice ? (JSON.parse(practice) as Score) : null }), [practice]);
+  const list = [example, ...teams];
+  // Open on the team in the link, else the first one still to score, else the example.
+  const current = list.find((t) => t.teamId === chosenId) ?? teams.find((t) => !t.score) ?? teams[0] ?? example;
+  const onExample = current === example;
+  const index = teams.indexOf(current);
+  // The example is never "next": it doesn't count.
+  const nextUnscored = [...teams.slice(index + 1), ...teams.slice(0, Math.max(index, 0))].find((t) => !t.score) ?? null;
+  const currentId = current.teamId;
   // Stay on this team until the judge moves on. Saving its score must not skip ahead.
   if (currentId !== chosenId) setChosenId(currentId);
 
-  const { data: project, error: projectError, retry } = useRemote<ProjectDetail>(current ? projectUrl(current) : null);
+  const { data: project, error: projectError, retry } = useRemote<ProjectDetail>(onExample ? null : projectUrl(current));
 
   useEffect(() => {
-    if (currentId) window.history.replaceState(null, "", `?team=${currentId}`);
-  }, [currentId]);
+    // A reload on the example goes to their own teams, if any have submitted by then.
+    window.history.replaceState(null, "", onExample ? window.location.pathname : `?team=${currentId}`);
+  }, [currentId, onExample]);
   useEffect(() => {
     if (nextUnscored) prefetch(projectUrl(nextUnscored));
   }, [nextUnscored]);
@@ -65,19 +69,17 @@ export function Workspace({
   const save = useCallback((teamId: string, scores: ScoreValues, review: string) => post({ teamId, scores, review }), [post]);
   const practise = useCallback(async (teamId: string, scores: ScoreValues, review: string) => {
     const total = CRITERIA.reduce((sum, { key }) => sum + scores[key], 0);
-    setPracticeScore({ ...scores, teamId, judgeId, review, total, updatedAt: "" });
+    setPractice(JSON.stringify({ ...scores, teamId, judgeId, review, total, updatedAt: "" } satisfies Score));
     return null;
-  }, [judgeId]);
+  }, [judgeId, setPractice]);
 
-  // Until one of their teams submits, judges get the example on the same screen.
-  const shown: JudgeTeam = current ?? { ...EXAMPLE, score: practiceScore };
-  const detail = current ? project : EXAMPLE;
+  const detail = onExample ? EXAMPLE : project;
 
   return (
     <div className="flex min-h-(--screen) flex-col lg:h-(--screen)">
       <header className="flex shrink-0 flex-wrap items-center gap-x-6 border-b border-line px-5 lg:h-14 lg:flex-nowrap">
         <Wordmark className="shrink-0 max-xl:hidden" />
-        {current && <TeamNav teams={teams} waiting={waiting} current={current} onOpen={open} />}
+        <TeamNav teams={list} waiting={waiting} current={current} onOpen={open} />
         <p className="max-w-52 truncate text-ink-2 lg:ml-auto">{judge.name}</p>
         <div className="flex h-12 shrink-0 items-center gap-3 max-lg:ml-auto">
           {!readOnly && isAdmin && <RoleSwitch at="judge" judgeId={judgeId} />}
@@ -100,11 +102,13 @@ export function Workspace({
         </p>
       )}
 
-      {!current && (
+      {onExample && (
         <div className="shrink-0 bg-spice-dim px-5 py-2 text-[13px]">
           <p><strong className="font-medium">This is an example, so you can see how judging works.</strong> Try everything: nothing you do here is sent or counted.</p>
           <p className="text-ink-2">
-            {waiting.length > 0
+            {teams.length > 0
+              ? `${teams.length} of your teams ${teams.length === 1 ? "has submitted. Open it" : "have submitted. Open them"} from the list above.`
+              : waiting.length > 0
               ? `Your ${plural(waiting.length, "team")}, ${names.format(waiting.map((t) => t.teamName))}, will show up here once submitted. The deadline is ${DATES.deadline}.`
               : `Your teams will show up here once an organizer assigns them and they submit. Judging is on ${DATES.judging}.`}
           </p>
@@ -115,19 +119,19 @@ export function Workspace({
           aria-label="Submission and scores"
           className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", expanded && "lg:hidden")}
         >
-          <Submission key={shown.teamId} team={shown} project={detail} error={current ? projectError : null} onRetry={retry} />
+          <Submission key={currentId} team={current} project={detail} error={onExample ? null : projectError} onRetry={retry} />
           <ScorePanel
-            key={`score-${shown.teamId}`}
+            key={`score-${currentId}`}
             judgeId={judgeId}
-            team={shown}
+            team={current}
             next={nextUnscored}
             readOnly={readOnly}
-            practice={!current}
-            onSave={current ? save : practise}
+            practice={onExample}
+            onSave={onExample ? practise : save}
             onOpen={open}
           />
         </section>
-        <Viewer key={`view-${shown.teamId}`} project={detail} expanded={expanded} onExpand={setExpanded} />
+        <Viewer key={`view-${currentId}`} project={detail} expanded={expanded} onExpand={setExpanded} />
       </main>
     </div>
   );

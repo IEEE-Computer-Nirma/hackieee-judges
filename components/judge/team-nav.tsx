@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { useRef } from "react";
 import { Button, ScoreShape } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { EXAMPLE } from "@/lib/example";
 import type { JudgeTeam, JudgeView } from "@/lib/views";
 
 /** Where the judge is in their list: a menu of teams, and one block per team that fills as they score. */
@@ -21,7 +22,11 @@ export function TeamNav({
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const index = teams.indexOf(current);
-  const scored = teams.filter((t) => t.score).length;
+  // The example is in the list, but it isn't part of their work.
+  const isExample = (team: JudgeTeam) => team.teamId === EXAMPLE.teamId;
+  const real = teams.filter((t) => !isExample(t));
+  const scored = real.filter((t) => t.score).length;
+  const toCome = waiting.length > 0 && `${waiting.length} to come`;
 
   const choose = (teamId: string) => {
     menu.current?.hidePopover();
@@ -45,8 +50,8 @@ export function TeamNav({
           <button
             key={team.teamId}
             type="button"
-            title={`${team.teamName}${team.score ? `, scored ${team.score.total}` : ", not scored yet"}`}
-            aria-label={`${team.teamName}, ${team.score ? "scored" : "not scored yet"}`}
+            title={`${team.teamName}${isExample(team) ? ", for practice" : team.score ? `, scored ${team.score.total}` : ", not scored yet"}`}
+            aria-label={`${team.teamName}, ${isExample(team) ? "for practice" : team.score ? "scored" : "not scored yet"}`}
             aria-current={team === current || undefined}
             onClick={() => onOpen(team.teamId)}
             className="group relative h-5 flex-1"
@@ -54,7 +59,7 @@ export function TeamNav({
             <span
               className={cn(
                 "absolute inset-x-0 top-1.5 h-1.5 rounded-[2px] transition-[background-color,transform] duration-300 ease-out group-hover:scale-y-150",
-                team.score ? "bg-spice" : "bg-control/60 group-hover:bg-control"
+                isExample(team) ? (team.score ? "border border-spice" : "border border-control") : team.score ? "bg-spice" : "bg-control/60 group-hover:bg-control"
               )}
             />
             {team === current && (
@@ -65,7 +70,7 @@ export function TeamNav({
       </div>
 
       <span className="text-[13px] whitespace-nowrap text-ink-2 tabular-nums">
-        {scored} of {teams.length} scored{waiting.length > 0 && <span className="max-sm:hidden">, {waiting.length} to come</span>}
+        {real.length > 0 ? <>{scored} of {real.length} scored{toCome && <span className="max-sm:hidden">, {toCome}</span>}</> : toCome}
       </span>
       <div className="-ml-2 flex">
         <Button variant="quiet" className="w-9 px-0" aria-label="Previous team" disabled={index <= 0} onClick={() => onOpen(teams[index - 1].teamId)}>
@@ -104,7 +109,7 @@ export function TeamNav({
                     <Check size={14} aria-label="Scored" className="text-ink-3" />
                   </>
                 ) : (
-                  <span className="text-[13px] text-ink-3">To score</span>
+                  <span className="text-[13px] text-ink-3">{isExample(team) ? "Practice" : "To score"}</span>
                 )}
               </button>
             </li>
