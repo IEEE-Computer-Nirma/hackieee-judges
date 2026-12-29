@@ -37,6 +37,7 @@ export function ScorePanel({
   team,
   next,
   readOnly,
+  practice,
   onSave,
   onOpen,
 }: {
@@ -44,6 +45,8 @@ export function ScorePanel({
   team: JudgeTeam;
   next: JudgeTeam | null;
   readOnly: boolean;
+  /** The example project: nothing is sent, and the panel says so. */
+  practice: boolean;
   onSave: (teamId: string, scores: ScoreValues, review: string) => Promise<string | null>;
   onOpen: (teamId: string) => void;
 }) {
@@ -84,7 +87,7 @@ export function ScorePanel({
       : saving
         ? "Saving"
         : settled
-          ? "Saved"
+          ? practice ? "Practice only, nothing was sent" : "Saved"
           : left > 0
             ? `${left} left`
             : reviewLeft > 0

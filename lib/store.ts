@@ -2,6 +2,7 @@ import "server-only";
 import { BoardCache, ValueCache, type CachedBoard } from "@/lib/cache";
 import { callDb, type Args } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { EXAMPLE } from "@/lib/example";
 import { loadRepoTree, repoTtlSeconds, type RepoTree } from "@/lib/github";
 import { createRedis } from "@/lib/redis";
 import { checkSite, type SiteStatus } from "@/lib/site-check";
@@ -30,6 +31,7 @@ export async function writeBoard(fn: string, args: Args) {
 
 /** Cached per saved version: when a team edits its submission, the key changes with it. */
 export async function getProject(teamId: string): Promise<ProjectDetail> {
+  if (teamId === EXAMPLE.teamId) return EXAMPLE;
   const { board } = await getBoard();
   const summary = board.projects.find((p) => p.teamId === teamId);
   if (!summary) throw new AppError("This project is no longer available.", 404);
