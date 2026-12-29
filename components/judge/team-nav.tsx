@@ -45,41 +45,46 @@ export function TeamNav({
         <span className="sr-only">Choose another team</span>
       </button>
 
-      <div className="flex min-w-24 flex-1 gap-1 max-lg:order-last max-lg:basis-full lg:max-w-90" role="group" aria-label="Your teams">
-        {teams.map((team) => (
-          <button
-            key={team.teamId}
-            type="button"
-            title={`${team.teamName}${isExample(team) ? ", for practice" : team.score ? `, scored ${team.score.total}` : ", not scored yet"}`}
-            aria-label={`${team.teamName}, ${isExample(team) ? "for practice" : team.score ? "scored" : "not scored yet"}`}
-            aria-current={team === current || undefined}
-            onClick={() => onOpen(team.teamId)}
-            className="group relative h-5 flex-1"
-          >
-            <span
-              className={cn(
-                "absolute inset-x-0 top-1.5 h-1.5 rounded-[2px] transition-[background-color,transform] duration-300 ease-out group-hover:scale-y-150",
-                isExample(team) ? (team.score ? "border border-spice" : "border border-control") : team.score ? "bg-spice" : "bg-control/60 group-hover:bg-control"
+      {/* With only the example there is nothing to track or step through yet. */}
+      {real.length > 0 && (
+        <div className="flex min-w-24 flex-1 gap-1 max-lg:order-last max-lg:basis-full lg:max-w-90" role="group" aria-label="Your teams">
+          {teams.map((team) => (
+            <button
+              key={team.teamId}
+              type="button"
+              title={`${team.teamName}${isExample(team) ? ", for practice" : team.score ? `, scored ${team.score.total}` : ", not scored yet"}`}
+              aria-label={`${team.teamName}, ${isExample(team) ? "for practice" : team.score ? "scored" : "not scored yet"}`}
+              aria-current={team === current || undefined}
+              onClick={() => onOpen(team.teamId)}
+              className="group relative h-5 flex-1"
+            >
+              <span
+                className={cn(
+                  "absolute inset-x-0 top-1.5 h-1.5 rounded-[2px] transition-[background-color,transform] duration-300 ease-out group-hover:scale-y-150",
+                  isExample(team) ? (team.score ? "border border-spice" : "border border-control") : team.score ? "bg-spice" : "bg-control/60 group-hover:bg-control"
+                )}
+              />
+              {team === current && (
+                <motion.span layoutId="current-team" className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-ink" />
               )}
-            />
-            {team === current && (
-              <motion.span layoutId="current-team" className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-ink" />
-            )}
-          </button>
-        ))}
-      </div>
+            </button>
+          ))}
+        </div>
+      )}
 
       <span className="text-[13px] whitespace-nowrap text-ink-2 tabular-nums">
         {real.length > 0 ? <>{scored} of {real.length} scored{toCome && <span className="max-sm:hidden">, {toCome}</span>}</> : toCome}
       </span>
-      <div className="-ml-2 flex">
-        <Button variant="quiet" className="w-9 px-0" aria-label="Previous team" disabled={index <= 0} onClick={() => onOpen(teams[index - 1].teamId)}>
-          <CaretLeft size={16} />
-        </Button>
-        <Button variant="quiet" className="w-9 px-0" aria-label="Next team" disabled={index >= teams.length - 1} onClick={() => onOpen(teams[index + 1].teamId)}>
-          <CaretRight size={16} />
-        </Button>
-      </div>
+      {real.length > 0 && (
+        <div className="-ml-2 flex">
+          <Button variant="quiet" className="w-9 px-0" aria-label="Previous team" disabled={index <= 0} onClick={() => onOpen(teams[index - 1].teamId)}>
+            <CaretLeft size={16} />
+          </Button>
+          <Button variant="quiet" className="w-9 px-0" aria-label="Next team" disabled={index >= teams.length - 1} onClick={() => onOpen(teams[index + 1].teamId)}>
+            <CaretRight size={16} />
+          </Button>
+        </div>
+      )}
 
       <div
         ref={menu}
