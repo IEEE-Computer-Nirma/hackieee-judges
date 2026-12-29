@@ -86,7 +86,8 @@ Roles set here count only for this portal. They never give anyone access to the 
 - **Auto-fill** brings every submission up to 3 judges, always picking whoever has the fewest teams. It only adds, and skips people with the Admin role.
 - New submissions have no judges until you allocate them. A red dot next to Teams shows that some are waiting.
 - Pressing a judge on the right shows only their teams.
-- Every judge's list starts with an example project, so they can learn the portal before judging. It opens, scores and saves like a real submission, but its scores stay in their browser and are never counted. It opens by itself until one of their teams submits. It is in `lib/example.ts`.
+- Every judge's list starts with an example project, so they can learn the portal before judging. It opens, scores and saves like a real submission, but its scores stay in their browser and are never counted. It is in `lib/example.ts`.
+- After signing in, judges land on **Your teams**: every team they were given, which ones have submitted, and their scores. From there they open a team, or edit scores they already gave.
 - Judges see the names of teams that haven't submitted yet, and can score a team once it has.
 - Every score needs a review of at least 20 characters. Admins read them by opening a team under **Live scores**.
 - A judge who has already scored a team stays on it, so no score is lost.

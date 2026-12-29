@@ -40,6 +40,7 @@ export function ScorePanel({
   practice,
   onSave,
   onOpen,
+  onHome,
 }: {
   judgeId: string;
   team: JudgeTeam;
@@ -49,6 +50,7 @@ export function ScorePanel({
   practice: boolean;
   onSave: (teamId: string, scores: ScoreValues, review: string) => Promise<string | null>;
   onOpen: (teamId: string) => void;
+  onHome: () => void;
 }) {
   // Every pick and word is kept in this browser until it is saved, so a refresh loses nothing.
   const draftKey = `judging:draft:v2:${judgeId}:${team.teamId}`;
@@ -148,9 +150,11 @@ export function ScorePanel({
             Next team
             <ArrowRight size={16} aria-hidden className="transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
           </Button>
+        ) : settled ? (
+          <Button key="home" variant="primary" onClick={onHome} className="animate-rise">All teams</Button>
         ) : (
-          <Button key="save" type="submit" variant="primary" disabled={left > 0 || reviewLeft > 0 || saving || settled}>
-            {saving ? "Saving" : settled ? "Saved" : team.score ? "Update scores" : "Save scores"}
+          <Button key="save" type="submit" variant="primary" disabled={left > 0 || reviewLeft > 0 || saving}>
+            {saving ? "Saving" : team.score ? "Update scores" : "Save scores"}
           </Button>
         )}
       </div>

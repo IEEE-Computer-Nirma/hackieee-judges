@@ -7,9 +7,8 @@ import { buildJudgeView } from "@/lib/views";
 
 export const metadata: Metadata = { title: "Score teams" };
 
-export default async function JudgePage({ params, searchParams }: PageProps<"/judge/[judgeId]">) {
+export default async function JudgePage({ params }: PageProps<"/judge/[judgeId]">) {
   const { judgeId } = await params;
-  const { team } = await searchParams;
 
   const me = (await currentPerson())?.person;
   if (!me || (me.judgeId !== judgeId && !me.isAdmin)) redirect("/");
@@ -21,7 +20,6 @@ export default async function JudgePage({ params, searchParams }: PageProps<"/ju
     <Workspace
       key={judgeId}
       initial={{ data: view, etag }}
-      initialTeamId={typeof team === "string" ? team : null}
       isAdmin={me.isAdmin}
       readOnly={me.judgeId !== judgeId}
     />
