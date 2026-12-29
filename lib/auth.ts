@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { hash } from "@/lib/cache";
 import { callDb, isDemo, supabaseUrl } from "@/lib/db";
 import { AppError } from "@/lib/errors";
+import { EXAMPLE } from "@/lib/example";
 import { requireId } from "@/lib/http";
 import { decryptPassword, readSession, samePassword, writeSession } from "@/lib/password";
 import { getBoard } from "@/lib/store";
@@ -118,12 +119,12 @@ export async function requireAdmin(): Promise<Person> {
   return person;
 }
 
-/** Judges open only the teams they were given. Admins open any. */
+/** Judges open only the teams they were given, and the example. Admins open any. */
 export async function requireTeam(teamId: string): Promise<string> {
   requireId(teamId);
   const me = await requirePerson();
   const { board } = await getBoard();
-  if (!me.isAdmin && !board.assignments.some((a) => a.teamId === teamId && a.judgeId === me.judgeId)) {
+  if (!me.isAdmin && teamId !== EXAMPLE.teamId && !board.assignments.some((a) => a.teamId === teamId && a.judgeId === me.judgeId)) {
     throw new AppError("This team isn't on your list any more.", 403);
   }
   return teamId;

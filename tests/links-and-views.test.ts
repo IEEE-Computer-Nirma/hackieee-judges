@@ -2,12 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 import { AppError, fromDatabase } from "@/lib/errors";
 import { allowsEmbedding, parseGitHubUrl, parseYouTubeId, safeHttpUrl } from "@/lib/links";
 import type { Board, Score } from "@/lib/types";
+import { EXAMPLE } from "@/lib/example";
 import { decryptPassword, encryptPassword, readSession, samePassword, writeSession } from "@/lib/password";
 import { buildJudgeView, buildLoads, buildResults, findPerson, usedOAuth } from "@/lib/views";
 
 vi.mock("server-only", () => ({}));
 
 describe("links", () => {
+  it("has an example project whose three links open in the portal", () => {
+    expect(parseGitHubUrl(EXAMPLE.githubUrl)).toMatchObject({ owner: "3b1b", repo: "manim" });
+    expect(parseYouTubeId(EXAMPLE.youtubeUrl)).toBe("rbu7Zu5X1zI");
+    expect(safeHttpUrl(EXAMPLE.liveDemoUrl)).toMatch(/^https:/);
+  });
+
   it("reads GitHub repository, branch and folder links", () => {
     expect(parseGitHubUrl("https://github.com/a/b.git")).toEqual({ owner: "a", repo: "b", rest: [] });
     expect(parseGitHubUrl("https://www.github.com/a/b/tree/main/web/app")).toEqual({ owner: "a", repo: "b", rest: ["main", "web", "app"] });

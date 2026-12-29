@@ -7,14 +7,16 @@ import { ScorePanel } from "@/components/judge/score-panel";
 import { Submission } from "@/components/judge/submission";
 import { TeamNav } from "@/components/judge/team-nav";
 import { Viewer } from "@/components/judge/viewer";
-import { Notice, Wordmark } from "@/components/ui";
+import { plural, Wordmark } from "@/components/ui";
 import { useLive } from "@/hooks/use-live";
 import { prefetch, useRemote } from "@/hooks/use-remote";
 import { cn } from "@/lib/cn";
-import { DATES, type ProjectDetail, type ScoreValues } from "@/lib/types";
+import { EXAMPLE } from "@/lib/example";
+import { CRITERIA, DATES, type ProjectDetail, type Score, type ScoreValues } from "@/lib/types";
 import type { JudgeTeam, JudgeView } from "@/lib/views";
 
 const POLL_MS = 30_000;
+const names = new Intl.ListFormat("en-GB");
 const projectUrl = (team: JudgeTeam) => `/api/projects/${team.teamId}?v=${encodeURIComponent(team.updatedAt)}`;
 
 export function Workspace({
@@ -35,6 +37,7 @@ export function Workspace({
 
   const [chosenId, setChosenId] = useState(initialTeamId);
   const [expanded, setExpanded] = useState(false);
+  const [practiceScore, setPracticeScore] = useState<Score | null>(null);
 
   // Open on the team in the link, else the first one still to score.
   const current = teams.find((t) => t.teamId === chosenId) ?? teams.find((t) => !t.score) ?? teams[0] ?? null;
@@ -60,6 +63,15 @@ export function Workspace({
     setExpanded(false);
   }, []);
   const save = useCallback((teamId: string, scores: ScoreValues, review: string) => post({ teamId, scores, review }), [post]);
+  const practise = useCallback(async (teamId: string, scores: ScoreValues, review: string) => {
+    const total = CRITERIA.reduce((sum, { key }) => sum + scores[key], 0);
+    setPracticeScore({ ...scores, teamId, judgeId, review, total, updatedAt: "" });
+    return null;
+  }, [judgeId]);
+
+  // Until one of their teams submits, judges get the example on the same screen.
+  const shown: JudgeTeam = current ?? { ...EXAMPLE, score: practiceScore };
+  const detail = current ? project : EXAMPLE;
 
   return (
     <div className="flex min-h-(--screen) flex-col lg:h-(--screen)">
@@ -88,43 +100,35 @@ export function Workspace({
         </p>
       )}
 
-      {!current ? (
-        <main className="flex-1">
-          {waiting.length > 0 ? (
-            <Notice
-              title={waiting.length === 1 ? "1 team assigned" : `${waiting.length} teams assigned`}
-              action={
-                <ul aria-label="Your teams" className="w-full max-w-xs divide-y divide-line border-y border-line text-left">
-                  {waiting.map(({ teamId, teamName }) => <li key={teamId} className="truncate py-2.5">{teamName}</li>)}
-                </ul>
-              }
-            >
-              No submissions yet. The deadline is {DATES.deadline}, and judging is on {DATES.judging}.
-            </Notice>
-          ) : (
-            <Notice title="No teams assigned yet">Judging is on {DATES.judging}.</Notice>
-          )}
-        </main>
-      ) : (
-        <main className={cn("grid min-h-0 flex-1", !expanded && "lg:grid-cols-[minmax(480px,5fr)_6fr]")}>
-          <section
-            aria-label="Submission and scores"
-            className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", expanded && "lg:hidden")}
-          >
-            <Submission key={current.teamId} team={current} project={project} error={projectError} onRetry={retry} />
-            <ScorePanel
-              key={`score-${current.teamId}`}
-              judgeId={judgeId}
-              team={current}
-              next={nextUnscored}
-              readOnly={readOnly}
-              onSave={save}
-              onOpen={open}
-            />
-          </section>
-          <Viewer key={`view-${current.teamId}`} project={project} expanded={expanded} onExpand={setExpanded} />
-        </main>
+      {!current && (
+        <div className="shrink-0 bg-spice-dim px-5 py-2 text-[13px]">
+          <p><strong className="font-medium">This is an example, so you can see how judging works.</strong> Try everything: nothing you do here is sent or counted.</p>
+          <p className="text-ink-2">
+            {waiting.length > 0
+              ? `Your ${plural(waiting.length, "team")}, ${names.format(waiting.map((t) => t.teamName))}, will show up here once submitted. The deadline is ${DATES.deadline}.`
+              : `Your teams will show up here once an organizer assigns them and they submit. Judging is on ${DATES.judging}.`}
+          </p>
+        </div>
       )}
+      <main className={cn("grid min-h-0 flex-1", !expanded && "lg:grid-cols-[minmax(480px,5fr)_6fr]")}>
+        <section
+          aria-label="Submission and scores"
+          className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", expanded && "lg:hidden")}
+        >
+          <Submission key={shown.teamId} team={shown} project={detail} error={current ? projectError : null} onRetry={retry} />
+          <ScorePanel
+            key={`score-${shown.teamId}`}
+            judgeId={judgeId}
+            team={shown}
+            next={nextUnscored}
+            readOnly={readOnly}
+            practice={!current}
+            onSave={current ? save : practise}
+            onOpen={open}
+          />
+        </section>
+        <Viewer key={`view-${shown.teamId}`} project={detail} expanded={expanded} onExpand={setExpanded} />
+      </main>
     </div>
   );
 }
