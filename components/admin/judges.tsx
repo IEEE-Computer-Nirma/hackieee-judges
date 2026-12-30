@@ -1,8 +1,8 @@
 "use client";
 
 import { Eye, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
-import Link from "next/link";
 import { useState } from "react";
+import { PortalLink } from "@/components/account";
 import type { Act } from "@/components/admin/portal";
 import { Dialog } from "@/components/dialog";
 import { Alert, Button, buttonClass, fieldClass, plural } from "@/components/ui";
@@ -169,9 +169,9 @@ function PersonRow({ load, act, me, onOpen }: { load: JudgeLoad; act: Act; me: P
         <option value="admin">Admin</option>
       </select>
       <div className="-mr-2.5 flex justify-end">
-        <Link href={`/judge/${judge.id}`} prefetch={false} aria-label={`See ${judge.name}'s panel`} title={`See ${judge.name}'s panel`} className={buttonClass("quiet", "w-9 px-0")}>
+        <PortalLink href={`/judge/${judge.id}`} aria-label={`See ${judge.name}'s panel`} title={`See ${judge.name}'s panel`} className={buttonClass("quiet", "w-9 px-0")}>
           <Eye size={16} />
-        </Link>
+        </PortalLink>
         <IconButton label={`Edit ${judge.name}`} onClick={() => onOpen({ kind: "person", person })}><PencilSimple size={16} /></IconButton>
         <IconButton label={`Remove ${judge.name}`} onClick={() => onOpen({ kind: "remove", load })}><Trash size={16} /></IconButton>
       </div>

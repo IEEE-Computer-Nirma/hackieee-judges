@@ -1,10 +1,9 @@
 "use client";
 
 import { ListBullets } from "@phosphor-icons/react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RoleSwitch, SignOut } from "@/components/account";
+import { PortalLink, RoleSwitch, SignOut } from "@/components/account";
 import { Home } from "@/components/judge/home";
 import { ScorePanel } from "@/components/judge/score-panel";
 import { Submission } from "@/components/judge/submission";
@@ -92,7 +91,7 @@ export function Workspace({
       {readOnly && (
         <p className="flex shrink-0 items-center gap-4 bg-spice-dim px-5 py-2 text-[13px]">
           <span className="min-w-0 flex-1">Viewing {judge.name}&apos;s panel (read-only).</span>
-          <Link href="/admin?view=judges" prefetch={false} className="shrink-0 text-sand underline-offset-4 hover:underline">Back to admin</Link>
+          <PortalLink href="/admin?view=judges" className="shrink-0 text-sand underline-offset-4 hover:underline">Back to admin</PortalLink>
         </p>
       )}
       {error && (
