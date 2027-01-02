@@ -125,7 +125,8 @@ export async function requireTeam(teamId: string): Promise<string> {
   requireId(teamId);
   const me = await requirePerson();
   const { board } = await getBoard();
-  if (!me.isAdmin && teamId !== EXAMPLE.teamId && !board.assignments.some((a) => a.teamId === teamId && a.judgeId === me.judgeId)) {
+  const isRemoved = board.projects.some((p) => p.teamId === teamId && p.isRemoved);
+  if (!me.isAdmin && (isRemoved || (teamId !== EXAMPLE.teamId && !board.assignments.some((a) => a.teamId === teamId && a.judgeId === me.judgeId)))) {
     throw new AppError("This team isn't on your list any more.", 403);
   }
   return teamId;

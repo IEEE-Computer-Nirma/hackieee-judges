@@ -52,7 +52,7 @@ describe("setup", () => {
          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v') AND c.relname ~ '^(judge|judging)_'`,
         [role]
       );
-      expect(rows[0]).toEqual({ readable: false, callable: false, tables: 4 });
+      expect(rows[0]).toEqual({ readable: false, callable: false, tables: 5 });
     }
     const { rows } = await db.pg.query<{ open: number }>(
       `SELECT count(*)::int AS open FROM pg_class
@@ -370,5 +370,24 @@ describe("scores", () => {
     await score(judge, team);
     await db.pg.query("DELETE FROM teams WHERE id = $1", [team]);
     expect(await state()).toMatchObject({ projects: [], assignments: [], scores: [] });
+  });
+
+  it("removes and re-allows a submission, skipping it in auto-fill and scoring while removed", async () => {
+    const [removed, kept] = await addTeams(2);
+    const judges = await addJudges(3);
+    await allocate(removed, judges[0]);
+    let board = await db.call("judging_set_submission_allowed", removed, false);
+    expect(board.projects.find((p) => p.teamId === removed)?.isRemoved).toBe(true);
+    expect(board.projects.find((p) => p.teamId === kept)?.isRemoved).toBe(false);
+
+    board = await db.call("judging_fill");
+    expect(judgesOf(board, removed)).toEqual([judges[0]]);
+    expect(judgesOf(board, kept)).toHaveLength(3);
+    await expect(score(judges[0], removed)).rejects.toThrow("TEAM_NOT_FOUND");
+
+    board = await db.call("judging_set_submission_allowed", removed, true);
+    expect(board.projects.find((p) => p.teamId === removed)?.isRemoved).toBe(false);
+    board = await score(judges[0], removed);
+    expect(board.scores).toHaveLength(1);
   });
 });

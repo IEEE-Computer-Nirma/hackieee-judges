@@ -11,19 +11,21 @@ import { buildResults, type ResultRow } from "@/lib/views";
 
 export function Scores({ board, fresh }: { board: Board; fresh: ReadonlySet<string> }) {
   const rows = buildResults(board);
-  const submitted = new Set(board.projects.map((p) => p.teamId));
+  const activeProjects = board.projects.filter((p) => !p.isRemoved);
+  const submitted = new Set(activeProjects.map((p) => p.teamId));
   const expected = board.assignments.filter((a) => submitted.has(a.teamId)).length;
-  const share = expected ? board.scores.length / expected : 0;
+  const scoresCount = board.scores.filter((s) => submitted.has(s.teamId)).length;
+  const share = expected ? scoresCount / expected : 0;
 
   return (
     <>
       <h1 className="text-[22px] leading-tight font-medium">Live scores</h1>
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1 text-ink-2 tabular-nums">
         <p className="flex items-baseline gap-2">
-          <RollingNumber value={board.scores.length} className="text-[36px] font-medium tracking-[-0.02em] text-ink" />
+          <RollingNumber value={scoresCount} className="text-[36px] font-medium tracking-[-0.02em] text-ink" />
           of {plural(expected, "score")} in
         </p>
-        <p>{rows.length} of {plural(board.projects.length, "submission")} judged</p>
+        <p>{rows.length} of {plural(activeProjects.length, "submission")} judged</p>
       </div>
       <div aria-hidden className="mt-3 h-1 overflow-hidden rounded-full bg-raised">
         <div className="h-full origin-left rounded-full bg-spice transition-transform duration-700 ease-out" style={{ transform: `scaleX(${share})` }} />

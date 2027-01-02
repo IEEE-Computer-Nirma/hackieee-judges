@@ -11,7 +11,7 @@ export function Submission({
   error,
   onRetry,
 }: {
-  team: JudgeTeam;
+  team: Pick<JudgeTeam, "title" | "tagline">;
   project: ProjectDetail | null;
   error: string | null;
   onRetry: () => void;

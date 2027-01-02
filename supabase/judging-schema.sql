@@ -24,7 +24,8 @@ BEGIN
       '{technology,design,business,presentation,inspiration,review,total,scored_at}'),
     ('judge_scores', '{team_id,judge_id,technology,design,business,presentation,inspiration,total,created_at,updated_at}', '{}'),
     ('judge_groups', '{id,name,theme,created_at}', '{}'),
-    ('judge_team_groups', '{team_id,group_id}', '{}')
+    ('judge_team_groups', '{team_id,group_id}', '{}'),
+    ('judging_removed_submissions', '{team_id,removed_at}', '{}')
   ), found AS (
     SELECT c.relname::text AS name, array_agg(a.attname::text) AS cols
     FROM pg_class c
@@ -71,7 +72,7 @@ BEGIN
       'judging_even_out', 'judging_fill', 'judging_find_admin', 'judging_move_team', 'judging_password',
       'judging_pick_group', 'judging_project', 'judging_put_team', 'judging_read_password', 'judging_refresh', 'judging_save_group',
       'judging_save_judge', 'judging_save_person', 'judging_set_judge_active', 'judging_set_judges_per_team',
-      'judging_set_team_judges', 'judging_state', 'judging_submit_score', 'judging_sync_assignments'
+      'judging_set_submission_allowed', 'judging_set_team_judges', 'judging_state', 'judging_submit_score', 'judging_sync_assignments'
     ])
   LOOP
     EXECUTE format('DROP FUNCTION %s', v_name);
@@ -182,6 +183,12 @@ WHERE j.email IS NULL
   AND j.name ~* '^(healthcare|sustainability|fintech) judge [1-3]$'
   AND NOT EXISTS (SELECT 1 FROM public.judge_assignments a WHERE a.judge_id = j.id AND a.scored_at IS NOT NULL);
 
+-- Submissions an admin removed from judging. Kept separate so the main site's table is never written.
+CREATE TABLE IF NOT EXISTS public.judging_removed_submissions (
+  team_id UUID PRIMARY KEY REFERENCES public.teams(id) ON DELETE CASCADE,
+  removed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
 -- 6. Every SWE team, with its submission if there is one: submitted_at is empty until then.
 --    ML teams submit on Kaggle and are not judged here.
 CREATE VIEW public.judging_teams
@@ -236,7 +243,8 @@ AS $$
       SELECT jsonb_agg(jsonb_build_object(
         'teamId', p.team_id, 'teamCode', p.team_code, 'teamName', p.team_name, 'leaderName', p.leader_name,
         'title', p.project_title, 'tagline', p.tagline,
-        'submittedAt', p.submitted_at, 'updatedAt', p.updated_at
+        'submittedAt', p.submitted_at, 'updatedAt', p.updated_at,
+        'isRemoved', EXISTS (SELECT 1 FROM judging_removed_submissions r WHERE r.team_id = p.team_id)
       ) ORDER BY p.submitted_at, p.team_id)
       FROM listed p
       WHERE p.submitted_at IS NOT NULL
@@ -324,7 +332,12 @@ DECLARE
   v_team UUID;
 BEGIN
   PERFORM judging_bump_revision();
-  FOR v_team IN SELECT t.team_id FROM judging_teams t WHERE t.submitted_at IS NOT NULL ORDER BY t.submitted_at, t.team_id LOOP
+  FOR v_team IN
+    SELECT t.team_id FROM judging_teams t
+    WHERE t.submitted_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM judging_removed_submissions r WHERE r.team_id = t.team_id)
+    ORDER BY t.submitted_at, t.team_id
+  LOOP
     INSERT INTO judge_assignments (team_id, judge_id)
     SELECT v_team, j.id
     FROM judge_profiles j
@@ -332,7 +345,11 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM judge_assignments a WHERE a.team_id = v_team AND a.judge_id = j.id)
     ORDER BY (
       SELECT count(*) FROM judge_assignments a
-      WHERE a.judge_id = j.id AND a.team_id IN (SELECT t.team_id FROM judging_teams t WHERE t.submitted_at IS NOT NULL)
+      WHERE a.judge_id = j.id AND a.team_id IN (
+        SELECT t.team_id FROM judging_teams t
+        WHERE t.submitted_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM judging_removed_submissions r WHERE r.team_id = t.team_id)
+      )
     ), md5(v_team::text || j.id::text)
     LIMIT greatest(0, 3 - (SELECT count(*) FROM judge_assignments a WHERE a.team_id = v_team));
   END LOOP;
@@ -361,7 +378,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM judge_profiles WHERE id = p_judge_id AND is_active) THEN
     RAISE EXCEPTION 'JUDGE_NOT_ACTIVE';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM judging_teams WHERE team_id = p_team_id AND submitted_at IS NOT NULL) THEN
+  IF NOT EXISTS (SELECT 1 FROM judging_teams WHERE team_id = p_team_id AND submitted_at IS NOT NULL)
+     OR EXISTS (SELECT 1 FROM judging_removed_submissions WHERE team_id = p_team_id) THEN
     RAISE EXCEPTION 'TEAM_NOT_FOUND';
   END IF;
   IF NULLIF(btrim(p_review), '') IS NULL THEN
@@ -446,6 +464,29 @@ BEGIN
 END;
 $$;
 
+-- 13b. Admin: remove a submission from judging, or allow it again.
+CREATE OR REPLACE FUNCTION public.judging_set_submission_allowed(p_team_id UUID, p_allowed BOOLEAN)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  PERFORM judging_bump_revision();
+
+  IF NOT EXISTS (SELECT 1 FROM judging_teams WHERE team_id = p_team_id AND submitted_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'TEAM_NOT_FOUND';
+  END IF;
+
+  IF p_allowed THEN
+    DELETE FROM judging_removed_submissions WHERE team_id = p_team_id;
+  ELSE
+    INSERT INTO judging_removed_submissions (team_id) VALUES (p_team_id) ON CONFLICT (team_id) DO NOTHING;
+  END IF;
+
+  RETURN judging_state();
+END;
+$$;
+
 -- 14. One project's full submission, loaded only when a judge opens it.
 CREATE OR REPLACE FUNCTION public.judging_project(p_team_id UUID)
 RETURNS JSONB
@@ -497,13 +538,14 @@ $$;
 ALTER TABLE public.judging_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.judge_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.judge_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.judging_removed_submissions ENABLE ROW LEVEL SECURITY;
 
 DO $$
 DECLARE
   v_name TEXT;
 BEGIN
   FOREACH v_name IN ARRAY ARRAY[
-    'judging_settings', 'judge_profiles', 'judge_assignments', 'judging_teams'
+    'judging_settings', 'judge_profiles', 'judge_assignments', 'judging_removed_submissions', 'judging_teams'
   ] LOOP
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', v_name);
     EXECUTE format('GRANT ALL ON public.%I TO service_role', v_name);
@@ -514,7 +556,8 @@ BEGIN
     FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY[
       'judging_allocate', 'judging_bump_revision', 'judging_fill', 'judging_password', 'judging_project',
-      'judging_read_password', 'judging_save_person', 'judging_set_judge_active', 'judging_state', 'judging_submit_score'
+      'judging_read_password', 'judging_save_person', 'judging_set_judge_active', 'judging_set_submission_allowed',
+      'judging_state', 'judging_submit_score'
     ])
   LOOP
     EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', v_name);

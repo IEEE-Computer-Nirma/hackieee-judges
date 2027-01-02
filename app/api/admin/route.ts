@@ -24,6 +24,7 @@ const actionSchema = z.discriminatedUnion("type", [
   personSchema,
   z.object({ type: z.literal("setJudgeActive"), judgeId: z.guid(), active: z.boolean() }),
   z.object({ type: z.literal("allocate"), teamId: z.guid(), judgeId: z.guid(), on: z.boolean() }),
+  z.object({ type: z.literal("setSubmissionAllowed"), teamId: z.guid(), allowed: z.boolean() }),
   z.object({ type: z.literal("fill") }),
 ]);
 
@@ -46,6 +47,8 @@ async function run(action: AdminAction) {
       return writeBoard("judging_set_judge_active", { p_judge_id: action.judgeId, p_active: action.active });
     case "allocate":
       return writeBoard("judging_allocate", { p_team_id: action.teamId, p_judge_id: action.judgeId, p_on: action.on });
+    case "setSubmissionAllowed":
+      return writeBoard("judging_set_submission_allowed", { p_team_id: action.teamId, p_allowed: action.allowed });
     case "fill":
       return writeBoard("judging_fill", {});
   }

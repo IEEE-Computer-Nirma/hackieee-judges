@@ -51,6 +51,7 @@ export interface ProjectSummary extends Team {
   tagline: string | null;
   submittedAt: string;
   updatedAt: string;
+  isRemoved?: boolean;
 }
 
 /** Everything a team filled in, loaded when a judge opens the project. */

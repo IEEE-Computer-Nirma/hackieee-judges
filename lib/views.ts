@@ -52,7 +52,7 @@ export function buildJudgeView(board: Board, judgeId: string): JudgeView | null 
     revision: board.revision,
     judge: { id: judge.id, name: judge.name },
     teams: board.projects
-      .filter((p) => mine.has(p.teamId))
+      .filter((p) => mine.has(p.teamId) && !p.isRemoved)
       .map(({ teamId, teamName, title, tagline, updatedAt }) => ({
         teamId, teamName, title, tagline, updatedAt, score: scores.get(teamId) ?? null,
       })),
@@ -75,7 +75,7 @@ export interface JudgeLoad {
 
 export function buildLoads(board: Board): JudgeLoad[] {
   const names = new Map([...board.projects, ...board.waiting].map((t) => [t.teamId, t.teamName]));
-  const submitted = new Set(board.projects.map((p) => p.teamId));
+  const submitted = new Set(board.projects.filter((p) => !p.isRemoved).map((p) => p.teamId));
   const scored = new Set(board.scores.map((s) => `${s.teamId}:${s.judgeId}`));
   return board.judges.map((judge) => {
     const teams = board.assignments
@@ -128,7 +128,7 @@ export function buildResults(board: Board): ResultRow[] {
   const rows = buildTeamRows(board)
     .flatMap((row) => {
       const all = row.judges.flatMap(({ score }) => (score ? [score] : []));
-      if (!row.project || all.length === 0) return [];
+      if (!row.project || row.project.isRemoved || all.length === 0) return [];
       return [{
         ...row,
         project: row.project,

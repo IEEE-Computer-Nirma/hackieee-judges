@@ -20,7 +20,7 @@ export async function createDb() {
     async reset() {
       count = 0;
       await pg.exec(`RESET ROLE;
-        TRUNCATE teams, project_submissions, admin_users, judge_profiles, judge_assignments;
+        TRUNCATE teams, project_submissions, admin_users, judge_profiles, judge_assignments, judging_removed_submissions;
         UPDATE judging_settings SET revision = 1;`);
     },
     async call(fn: string, ...args: unknown[]): Promise<Board> {

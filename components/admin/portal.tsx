@@ -72,7 +72,7 @@ export function Portal({ initial, initialView }: { initial: { data: AdminView; e
   const nav = [
     {
       key: "teams", label: "Teams", icon: Stack, count: board.projects.length + board.waiting.length,
-      attention: buildTeamRows(board).some((t) => t.project && t.judges.length < MIN_JUDGES) ? "some submissions need more judges" : null,
+      attention: buildTeamRows(board).some((t) => t.project && !t.project.isRemoved && t.judges.length < MIN_JUDGES) ? "some submissions need more judges" : null,
     },
     { key: "scores", label: "Live scores", icon: Ranking, count: null, attention: null },
     {

@@ -158,4 +158,13 @@ describe("views", () => {
       ["a", 17.5, 1, 2], ["b", 17.5, 1, 1], ["d", 5, 3, 1],
     ]);
   });
+
+  it("hides removed submissions from judge views and results", () => {
+    const withRemoved: Board = {
+      ...board,
+      projects: board.projects.map((p) => (p.teamId === "a" ? { ...p, isRemoved: true } : p)),
+    };
+    expect(buildJudgeView(withRemoved, "j2")?.teams.map((t) => t.teamId)).toEqual([]);
+    expect(buildResults(withRemoved).map((r) => r.project.teamId)).toEqual(["b", "d"]);
+  });
 });

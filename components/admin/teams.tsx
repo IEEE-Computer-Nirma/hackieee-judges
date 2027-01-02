@@ -1,20 +1,24 @@
 "use client";
 
-import { Check, CheckCircle, CircleDashed, LockSimple, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
+import { ArrowLeft, Check, CheckCircle, CircleDashed, Eye, LockSimple, MagnifyingGlass, Plus, Prohibit, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { Confirm, NEW_PERSON, PersonDialog } from "@/components/admin/judges";
 import type { Act } from "@/components/admin/portal";
+import { Submission } from "@/components/judge/submission";
+import { Viewer } from "@/components/judge/viewer";
 import { Alert, Blocks, Button, fieldClass, Notice, plural, when } from "@/components/ui";
+import { useRemote } from "@/hooks/use-remote";
 import { cn } from "@/lib/cn";
-import { MAX_JUDGES, MIN_JUDGES, type Board } from "@/lib/types";
+import { MAX_JUDGES, MIN_JUDGES, type Board, type ProjectDetail, type ProjectSummary } from "@/lib/types";
 import { buildLoads, buildTeamRows, type JudgeLoad, type TeamRow } from "@/lib/views";
 
-/** Which rows the list shows. A judge can only be missing on a team that has submitted. */
+/** Which rows the list shows. A judge can only be missing on a team that has submitted and is allowed. */
 const FILTERS = {
   all: { label: "All", match: () => true },
-  submitted: { label: "Submitted", match: (row: TeamRow) => row.project !== null },
+  submitted: { label: "Submitted", match: (row: TeamRow) => row.project !== null && !row.project.isRemoved },
   waiting: { label: "Not submitted", match: (row: TeamRow) => row.project === null },
-  short: { label: "Needs judges", match: (row: TeamRow) => row.project !== null && row.judges.length < MIN_JUDGES },
+  short: { label: "Needs judges", match: (row: TeamRow) => row.project !== null && !row.project.isRemoved && row.judges.length < MIN_JUDGES },
+  removed: { label: "Removed", match: (row: TeamRow) => row.project !== null && Boolean(row.project.isRemoved) },
 };
 type Filter = keyof typeof FILTERS;
 
@@ -24,13 +28,19 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
   const [chosen, setChosen] = useState<Filter>("all");
   const [judgeId, setJudgeId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [viewTeamId, setViewTeamId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"fill" | "judge" | null>(null);
+  const [toggling, setToggling] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [toggleError, setToggleError] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const viewOpener = useRef<HTMLButtonElement>(null);
 
   const all = buildTeamRows(board);
   const open = all.find((r) => r.team.teamId === openId);
+  const viewing = all.find((r) => r.team.teamId === viewTeamId && r.project !== null);
   const filteredJudge = board.judges.find((j) => j.id === judgeId && j.isActive);
   const short = all.filter(FILTERS.short.match);
+  const removedCount = all.filter(FILTERS.removed.match).length;
   // A filter that nothing matches any more switches itself off instead of showing an empty list.
   const filter = all.some(FILTERS[chosen].match) ? chosen : "all";
   const fillers = board.judges.filter((j) => j.isActive && !j.isAdmin);
@@ -51,6 +61,17 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
     opener.current?.focus();
   }
 
+  function closeViewer() {
+    setViewTeamId(null);
+    viewOpener.current?.focus();
+  }
+
+  async function setAllowed(teamId: string, allowed: boolean) {
+    setToggling((now) => new Map(now).set(teamId, allowed));
+    setToggleError(await act({ type: "setSubmissionAllowed", teamId, allowed }));
+    setToggling((now) => new Map([...now].filter(([id]) => id !== teamId)));
+  }
+
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-8">
       <section aria-labelledby="teams" className="min-w-0">
@@ -58,11 +79,13 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
           <div>
             <h1 id="teams" className="text-[22px] leading-tight font-medium">Teams</h1>
             <p className="mt-1 text-pretty text-ink-2">
-              {board.projects.length} of {all.length} submitted
+              {board.projects.length - removedCount} of {all.length} submitted
+              {removedCount > 0 && <span className="text-ink-3"> · {removedCount} removed</span>}
             </p>
           </div>
           {canFill && <Button onClick={() => setDialog("fill")}>Auto-fill to {MIN_JUDGES} judges</Button>}
         </div>
+        {toggleError && <Alert className="mt-4">{toggleError}</Alert>}
 
         {all.length === 0 ? (
           <Notice title="No teams yet" />
@@ -125,6 +148,13 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
                       key={row.team.teamId}
                       row={row}
                       open={row === open}
+                      allowed={row.project ? (toggling.get(row.project.teamId) ?? !row.project.isRemoved) : true}
+                      busy={row.project ? toggling.has(row.project.teamId) : false}
+                      onToggleAllowed={(allowed) => row.project && void setAllowed(row.project.teamId, allowed)}
+                      onView={(button) => {
+                        viewOpener.current = button;
+                        setViewTeamId(row.team.teamId);
+                      }}
                       onToggle={(button) => {
                         opener.current = button;
                         setOpenId(row === open ? null : row.team.teamId);
@@ -165,35 +195,86 @@ export function Teams({ board, act }: { board: Board; act: Act }) {
           Fills remaining submissions up to {MIN_JUDGES} judges, skipping admins.
         </Confirm>
       )}
+      {viewing?.project && (
+        <SubmissionViewer
+          key={viewing.project.teamId}
+          project={viewing.project}
+          allowed={toggling.get(viewing.project.teamId) ?? !viewing.project.isRemoved}
+          busy={toggling.has(viewing.project.teamId)}
+          error={toggleError}
+          onToggleAllowed={(allowed) => void setAllowed(viewing.project!.teamId, allowed)}
+          onClose={closeViewer}
+        />
+      )}
     </div>
   );
 }
 
-const COLUMNS = "@xl:grid-cols-[minmax(0,5fr)_7.25rem_minmax(0,7fr)_5rem]";
+const COLUMNS = "@xl:grid-cols-[minmax(0,5fr)_7.25rem_minmax(0,6fr)_auto]";
 
-function Row({ row: { team, project, judges }, open, onToggle }: { row: TeamRow; open: boolean; onToggle: (button: HTMLButtonElement) => void }) {
-  const Status = project ? CheckCircle : CircleDashed;
+function Row({
+  row: { team, project, judges },
+  open,
+  allowed,
+  busy,
+  onToggleAllowed,
+  onView,
+  onToggle,
+}: {
+  row: TeamRow;
+  open: boolean;
+  allowed: boolean;
+  busy: boolean;
+  onToggleAllowed: (allowed: boolean) => void;
+  onView: (button: HTMLButtonElement) => void;
+  onToggle: (button: HTMLButtonElement) => void;
+}) {
+  const Status = !project ? CircleDashed : allowed ? CheckCircle : Prohibit;
   return (
     <li
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-4 gap-y-1 px-3 py-2 text-[13px] transition-colors",
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-3 py-2 text-[13px] transition-colors",
         COLUMNS,
         open ? "bg-raised" : "hover:bg-panel"
       )}
     >
-      <div className="min-w-0">
-        <p className={cn("truncate text-sm", !project && "text-ink-2")}>{team.teamName}</p>
-        <p className="truncate text-ink-3">{project ? project.title : `Led by ${team.leaderName}`}</p>
-      </div>
-      <p className={cn("col-start-1 flex items-center gap-1.5 whitespace-nowrap tabular-nums @xl:col-auto", project ? "text-ink-2" : "text-ink-3")}>
-        <Status size={14} weight={project ? "fill" : "regular"} aria-hidden className="shrink-0" />
+      <div className="flex min-w-0 items-center gap-3">
         {project ? (
+          <input
+            type="checkbox"
+            checked={allowed}
+            disabled={busy}
+            aria-label={`Allow submission from ${team.teamName}`}
+            title={allowed ? "Allowed in judging — uncheck to remove" : "Removed from judging — check to allow"}
+            onChange={() => onToggleAllowed(!allowed)}
+            className="size-4 shrink-0 cursor-pointer accent-sand disabled:cursor-wait"
+          />
+        ) : (
+          <span aria-hidden className="size-4 shrink-0" />
+        )}
+        <div className="min-w-0">
+          <p className={cn("truncate text-sm", (!project || !allowed) && "text-ink-2")}>{team.teamName}</p>
+          <p className={cn("truncate text-ink-3", project && !allowed && "line-through")}>
+            {project ? project.title : `Led by ${team.leaderName}`}
+          </p>
+        </div>
+      </div>
+      <p
+        className={cn(
+          "col-start-1 flex items-center gap-1.5 whitespace-nowrap tabular-nums @xl:col-auto",
+          !project ? "text-ink-3" : allowed ? "text-ink-2" : "text-alert"
+        )}
+      >
+        <Status size={14} weight={project ? "fill" : "regular"} aria-hidden className="shrink-0" />
+        {!project ? (
+          "Not submitted"
+        ) : !allowed ? (
+          "Removed"
+        ) : (
           <>
             <span className="sr-only">Submitted </span>
             <time dateTime={project.submittedAt} suppressHydrationWarning>{when(project.submittedAt)}</time>
           </>
-        ) : (
-          "Not submitted"
         )}
       </p>
       <ul aria-label="Judges" className="col-start-1 flex min-w-0 flex-wrap gap-x-3.5 @xl:col-auto">
@@ -204,20 +285,104 @@ function Row({ row: { team, project, judges }, open, onToggle }: { row: TeamRow;
           </li>
         ))}
         {judges.length < MIN_JUDGES && (
-          <li className={project ? "text-alert" : "text-ink-3"}>{judges.length === 0 ? "No judges yet" : `${MIN_JUDGES - judges.length} more needed`}</li>
+          <li className={project && allowed ? "text-alert" : "text-ink-3"}>
+            {judges.length === 0 ? "No judges yet" : `${MIN_JUDGES - judges.length} more needed`}
+          </li>
         )}
       </ul>
-      <Button
-        variant={open || (project && judges.length === 0) ? "outline" : "quiet"}
-        aria-expanded={open}
-        aria-controls="judge-pane"
-        onClick={(e) => onToggle(e.currentTarget)}
-        className="col-start-2 row-span-2 row-start-1 h-8 px-0 text-[13px] @xl:col-auto @xl:row-auto"
-      >
-        {open ? "Done" : judges.length === 0 ? "Allocate" : "Change"}
-        <span className="sr-only"> judges for {team.teamName}</span>
-      </Button>
+      <div className="col-start-2 row-span-2 row-start-1 flex items-center justify-end gap-1.5 @xl:col-auto @xl:row-auto">
+        {project && (
+          <Button
+            variant="quiet"
+            onClick={(e) => onView(e.currentTarget)}
+            className="h-8 px-2.5 text-[13px]"
+          >
+            <Eye size={14} aria-hidden />
+            View
+            <span className="sr-only"> submission for {team.teamName}</span>
+          </Button>
+        )}
+        <Button
+          variant={open || (project && allowed && judges.length === 0) ? "outline" : "quiet"}
+          aria-expanded={open}
+          aria-controls="judge-pane"
+          onClick={(e) => onToggle(e.currentTarget)}
+          className="h-8 px-2.5 text-[13px]"
+        >
+          {open ? "Done" : judges.length === 0 ? "Allocate" : "Change"}
+          <span className="sr-only"> judges for {team.teamName}</span>
+        </Button>
+      </div>
     </li>
+  );
+}
+
+/** Full-screen submission viewer for admins, matching the judge workspace layout. */
+function SubmissionViewer({
+  project,
+  allowed,
+  busy,
+  error,
+  onToggleAllowed,
+  onClose,
+}: {
+  project: ProjectSummary;
+  allowed: boolean;
+  busy: boolean;
+  error: string | null;
+  onToggleAllowed: (allowed: boolean) => void;
+  onClose: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { data: detail, error: projectError, retry } = useRemote<ProjectDetail>(
+    `/api/projects/${project.teamId}?v=${encodeURIComponent(project.updatedAt)}`
+  );
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label={`Submission for ${project.teamName}`} className="fixed inset-0 z-50 flex flex-col bg-ground">
+      <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line px-5">
+        <Button variant="quiet" onClick={onClose} className="-ml-2.5 px-2.5">
+          <ArrowLeft size={16} aria-hidden />
+          Back to teams
+        </Button>
+        <p className="min-w-0 truncate text-ink-2">{project.teamName}</p>
+        <div className="ml-auto flex items-center gap-3">
+          <label className="flex cursor-pointer items-center gap-2 rounded-md border border-line px-3 py-1.5 text-sm select-none hover:border-control">
+            <input
+              type="checkbox"
+              checked={allowed}
+              disabled={busy}
+              onChange={() => onToggleAllowed(!allowed)}
+              className="size-4 shrink-0 accent-sand disabled:cursor-wait"
+            />
+            <span className={allowed ? "text-ink" : "text-alert"}>
+              {allowed ? "Allow submission" : "Removed from judging"}
+            </span>
+          </label>
+          <Button variant="quiet" onClick={onClose} aria-label="Close viewer" className="w-9 px-0">
+            <X size={16} aria-hidden />
+          </Button>
+        </div>
+      </header>
+      {error && <Alert className="mx-5 mt-3 shrink-0">{error}</Alert>}
+      <main className={cn("grid min-h-0 flex-1", !expanded && "lg:grid-cols-[minmax(480px,5fr)_6fr]")}>
+        <section
+          aria-label="Submission"
+          className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", expanded && "lg:hidden")}
+        >
+          <Submission team={project} project={detail} error={projectError} onRetry={retry} />
+        </section>
+        <Viewer project={detail} expanded={expanded} onExpand={setExpanded} />
+      </main>
+    </div>
   );
 }
 
