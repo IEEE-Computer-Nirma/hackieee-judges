@@ -32,6 +32,7 @@ export function VideoView({ url, title, visible }: { url: string; title: string;
         ref={frame}
         src={`${PLAYER}/embed/${id}?enablejsapi=1&rel=0`}
         title={`${title} demo video`}
+        referrerPolicy="strict-origin-when-cross-origin"
         allow="accelerometer; encrypted-media; fullscreen; gyroscope; picture-in-picture"
         allowFullScreen
         className="aspect-video max-h-full w-full rounded-md bg-ground animate-rise"

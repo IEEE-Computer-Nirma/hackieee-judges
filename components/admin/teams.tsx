@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Check, CheckCircle, CircleDashed, Eye, LockSimple, MagnifyingGlass, Plus, Prohibit, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Confirm, NEW_PERSON, PersonDialog } from "@/components/admin/judges";
 import type { Act } from "@/components/admin/portal";
 import { Submission } from "@/components/judge/submission";
@@ -346,7 +347,7 @@ function SubmissionViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div role="dialog" aria-modal="true" aria-label={`Submission for ${project.teamName}`} className="fixed inset-0 z-50 flex flex-col bg-ground">
       <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line px-5">
         <Button variant="quiet" onClick={onClose} className="-ml-2.5 px-2.5">
@@ -382,7 +383,8 @@ function SubmissionViewer({
         </section>
         <Viewer project={detail} expanded={expanded} onExpand={setExpanded} />
       </main>
-    </div>
+    </div>,
+    document.body
   );
 }
 
